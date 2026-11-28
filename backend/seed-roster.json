@@ -140,16 +140,6 @@
   "verified": false
  },
  {
-  "name": "망개",
-  "found": true,
-  "matched": "망 개",
-  "channelId": "a4d3ed2ad96bc0c2c6db425588d5ed19",
-  "followers": 35164,
-  "img": "https://nng-phinf.pstatic.net/MjAyNDEwMTRfMTI1/MDAxNzI4ODYzMzk2Njg3.bTH0bZVyJo5_l5JndfXnmPz03YijMSWMb1w9UmJeweUg.IgRYEZkKvBVDGPXDns8VvqSiyMB3iH1jvhWPJi2u4i4g.PNG/KakaoTalk_20201018_174532558.png",
-  "openLive": false,
-  "verified": false
- },
- {
   "name": "모라라",
   "found": true,
   "matched": "모라라",
@@ -230,6 +220,14 @@
   "verified": false
  },
  {
+  "name": "이도원",
+  "found": true,
+  "matched": "이도원",
+  "channelId": "9186c4b8304a448878c86395355f0a75",
+  "followers": 82165,
+  "img": "https://nng-phinf.pstatic.net/MjAyNTA1MTRfNTcg/MDAxNzQ3MjI1NzcxNDc4.RpXInYkVC4gjJ2d1LEGPv9_wZ90pNJyVLADi18sdhisg.pvxsoD37ny7LjSn8RKuxN5uxN5o04iYDbKP-GbOLEBsg.PNG/IMG_0792.png"
+ },
+ {
   "name": "이초홍",
   "found": true,
   "matched": "이초홍",
@@ -288,5 +286,13 @@
   "img": "https://nng-phinf.pstatic.net/MjAyMzEyMjZfMjEy/MDAxNzAzNTkwMzY5NzQx.u0mI1KdEfT8IRqVSZ-k8ReUDwv_rpjPjW2kdalO9i_Eg.NvbxSd6V8QN2zXE-vAM66AYe_S0RIBVrQQVSzFbzD8kg.PNG/%ED%96%89%EB%8F%8C.png",
   "openLive": false,
   "verified": true
+ },
+ {
+  "name": "히나리 페뇨",
+  "found": true,
+  "matched": "히나리 페뇨",
+  "channelId": "f2607c885c65b6776b9cf5bfb473753c",
+  "followers": 47127,
+  "img": "https://nng-phinf.pstatic.net/MjAyNjA4MDhfMjc3/MDAxNzg2MjAwMjYwNDkx.2wocWf2Y_I_sXfNvAZw-zS7s5kDvoMcQi8VPUMHVrQAg.KxUj514M39ifFupc60oRJXLZZPU8XC2gR9PiIIzglO8g.PNG/image.png"
  }
 ]

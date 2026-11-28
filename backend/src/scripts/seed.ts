@@ -1,5 +1,5 @@
 /**
- * 초기 스트리머 시드 — seed-roster.json(치지직 검색 수집분) + 숲 3명
+ * 초기 스트리머 시드 — seed-roster.json과 SOOP 채널 매핑
  * 실행: DB_HOST=<접근가능호스트> npx tsx src/scripts/seed.ts
  * 멱등: 이미 streamers 행이 있으면 아무것도 하지 않음
  */
@@ -17,10 +17,9 @@ interface RosterEntry {
   img?: string;
 }
 
-/** 주 플랫폼이 숲인 멤버 (2026-07 기준) */
+/** 주 플랫폼이 숲인 멤버 */
 const SOOP_IDS: Record<string, string> = {
   감블러: '9ambler',
-  망개: 'mmange2',
   윤이샘: 'yoonesaem',
 };
 
