@@ -2949,7 +2949,7 @@
 }
 .scard,
 .vod,
-.grow {
+.gwrap {
   animation: rise 0.4s cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
   /* 지연은 인라인 animationDelay(인덱스 기반)로 */
 }
@@ -3338,4 +3338,879 @@
   opacity: 0.45;
   border: 1px dashed var(--line2);
   background: transparent !important;
+}
+
+/* ── 좁은 모바일 홈 (시안 A) — 방송 중 가로 스크롤 · 멤버 3열 ── */
+.shead .lmore {
+  min-height: 44px;
+  margin-right: -8px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink2);
+  cursor: pointer;
+}
+.shead h2 .lcount {
+  color: var(--live);
+}
+@media (max-width: 480px) {
+  .hero p,
+  .hero .pill.hot {
+    display: none;
+  }
+  .hero .chips {
+    margin-top: 16px;
+    gap: 6px;
+  }
+  .hero .pill {
+    padding: 7px 12px;
+    font-size: 13px;
+  }
+  .hero .pill b {
+    font-size: 15px;
+  }
+  .lives.strip {
+    flex-direction: row;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scroll-padding: 0 16px;
+    gap: 10px;
+    margin: 0 -16px;
+    padding: 2px 16px 6px;
+    scrollbar-width: none;
+  }
+  .lives.strip::-webkit-scrollbar {
+    display: none;
+  }
+  .lives.strip .lvc {
+    flex: 0 0 232px;
+    flex-direction: column;
+    gap: 0;
+    padding: 0;
+    border-radius: 16px;
+    scroll-snap-align: start;
+  }
+  .lives.strip .lvc .thumb {
+    width: 100%;
+    border-radius: 0;
+  }
+  .lives.strip .lvc .lbdg {
+    top: 8px;
+    left: 8px;
+  }
+  .lives.strip .lvc .thumb .onair {
+    display: flex;
+    font-size: 11px;
+    padding: 2.5px 7px;
+  }
+  .lives.strip .lvc .vw .vdot {
+    display: none;
+  }
+  .lives.strip .lvc .bd {
+    padding: 10px 12px 12px;
+    gap: 5px;
+  }
+  .lives.strip .lvc .who {
+    order: 1;
+  }
+  .lives.strip .lvc .who b {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .lives.strip .lvc .bd p {
+    order: 2;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--ink2);
+    -webkit-line-clamp: 1;
+  }
+  .lives.strip .lvc .cat {
+    display: none;
+  }
+  /* 멤버 3열 — 작은 카드, 팔로워는 이름 아래 */
+  .sgrid {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+  .scard {
+    aspect-ratio: auto;
+    height: 118px;
+    gap: 5px;
+    padding: 8px 4px;
+    border-radius: 15px;
+  }
+  .scard .av {
+    width: 48px;
+    height: 48px;
+    border-width: 2.5px;
+  }
+  .scard b {
+    font-size: 14px;
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .scard .vw {
+    position: static;
+    background: none;
+    box-shadow: none;
+    padding: 0;
+    font-size: 11.5px;
+  }
+  .scard .onair {
+    top: 6px;
+    left: 6px;
+    font-size: 10px;
+    padding: 2px 6px;
+  }
+}
+
+/* ── 상세 상단 (시안 B) — 썸네일 중심 ── */
+.dhero {
+  position: relative;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--c) 20%, #fff), color-mix(in srgb, var(--c) 6%, #fff));
+  animation: rise 0.4s cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+}
+.dhero-in {
+  display: grid;
+  grid-template-columns: minmax(0, 600px) minmax(0, 1fr);
+  grid-template-areas:
+    'media who'
+    'media now'
+    'media acts'
+    'media note'
+    'media stats';
+  grid-template-rows: auto auto auto auto 1fr;
+  column-gap: 28px;
+  padding-top: 26px;
+  padding-bottom: 26px;
+}
+.dhero.nomedia .dhero-in {
+  grid-template-columns: 1fr;
+  grid-template-areas: 'who' 'acts' 'note' 'stats';
+  grid-template-rows: auto;
+}
+.dh-media {
+  grid-area: media;
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 9;
+  border-radius: 18px;
+  overflow: hidden;
+  background: #16181d;
+  box-shadow: 0 8px 28px -10px rgba(16, 20, 30, 0.35);
+}
+.dh-media img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.3s;
+}
+.dh-media:hover img {
+  transform: scale(1.03);
+}
+.dh-fallback {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(155deg, color-mix(in srgb, var(--c) 45%, #1b1d22), #1b1d22);
+}
+.dh-badges {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  display: flex;
+  gap: 6px;
+}
+.dh-badges .onair {
+  position: static;
+  border-radius: 6px;
+}
+.dh-chip,
+.dh-time {
+  background: rgba(0, 0, 0, 0.66);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 6px;
+}
+.dh-chip.light {
+  background: #fff;
+  color: var(--ink);
+}
+.dh-time {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+}
+.dh-who {
+  grid-area: who;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.dh-who img {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex: none;
+  background: #f4f5f7;
+  border: 3px solid #fff;
+  box-shadow: 0 4px 12px rgba(16, 20, 30, 0.14);
+}
+.dh-who img.on {
+  border-color: var(--live);
+  box-shadow: 0 0 0 2px #fff, 0 4px 12px rgba(16, 20, 30, 0.14);
+}
+.dh-who h1 {
+  font-family: Jua;
+  font-weight: 400;
+  font-size: 30px;
+  line-height: 1.2;
+}
+.dh-who .meta {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 5px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink2);
+}
+.dh-chicon {
+  display: none;
+  margin-left: auto;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border: 1px solid var(--line2);
+  border-radius: 12px;
+  background: #fff;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink);
+}
+.dh-now {
+  grid-area: now;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 18px;
+  min-width: 0;
+}
+.dh-now b {
+  font-size: 19px;
+  line-height: 1.4;
+  font-weight: 700;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.dh-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13.5px;
+  color: var(--ink2);
+  font-weight: 500;
+}
+.dh-cat {
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: 6px;
+  color: color-mix(in srgb, var(--c) 45%, #1d1d1d);
+  background: color-mix(in srgb, var(--c) 18%, #fff);
+}
+.dh-acts {
+  grid-area: acts;
+  display: flex;
+  gap: 8px;
+  margin-top: 18px;
+}
+.dh-btn {
+  flex: 1;
+  min-height: 48px;
+  padding: 0 18px;
+  border-radius: 12px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  transition: filter 0.15s;
+}
+.dh-btn:hover {
+  filter: brightness(1.12);
+}
+.dh-btn.live {
+  background: #e0303f;
+}
+.dh-btn.ghost {
+  flex: none;
+  background: #fff;
+  color: var(--ink);
+  border: 1px solid var(--line2);
+  font-size: 14px;
+}
+.dh-btn.ghost:hover {
+  filter: none;
+  background: #f7f8fa;
+}
+.dhero.nomedia .dh-acts {
+  justify-content: flex-start;
+}
+.dh-note {
+  grid-area: note;
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--ink2);
+}
+.dh-stats {
+  grid-area: stats;
+  align-self: end;
+  margin-top: 18px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: #fff;
+  border: 1px solid color-mix(in srgb, var(--c) 30%, var(--line2));
+  border-radius: 14px;
+}
+.dh-stats > div {
+  padding: 13px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+}
+.dh-stats > div + div {
+  border-left: 1px solid var(--line);
+}
+.dh-stats b {
+  font-family: Jua;
+  font-weight: 400;
+  font-size: 19px;
+}
+.dh-stats b em {
+  font-style: normal;
+  font-family: Pretendard;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--soft);
+}
+.dh-stats span {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--soft);
+}
+@media (max-width: 900px) {
+  .dhero-in {
+    grid-template-columns: 1fr;
+    grid-template-areas: 'media' 'now' 'who' 'acts' 'note' 'stats';
+    grid-template-rows: auto;
+    padding-top: 0;
+    padding-bottom: 20px;
+  }
+  .dhero.nomedia .dhero-in {
+    padding-top: 22px;
+  }
+  .dh-media {
+    margin: 0 -32px;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .dh-now {
+    margin-top: 14px;
+  }
+  .dh-now b {
+    font-size: 17px;
+  }
+  .dh-who {
+    margin-top: 16px;
+  }
+  .dhero.nomedia .dh-who {
+    margin-top: 0;
+  }
+  .dh-who img {
+    width: 48px;
+    height: 48px;
+    border-width: 2px;
+  }
+  .dh-who h1 {
+    font-size: 22px;
+  }
+  .dh-who .meta {
+    font-size: 12.5px;
+    margin-top: 2px;
+  }
+  .dh-chicon {
+    display: flex;
+  }
+  .dh-btn.ghost {
+    display: none;
+  }
+  .dh-acts {
+    margin-top: 12px;
+  }
+  .dh-note {
+    text-align: center;
+  }
+  .dh-stats {
+    margin-top: 14px;
+  }
+  .dh-stats b {
+    font-size: 17px;
+  }
+  .dh-stats b em {
+    font-size: 11.5px;
+  }
+}
+@media (max-width: 720px) {
+  .dh-media {
+    margin: 0 -16px;
+  }
+}
+
+/* ── 방송 기록: 주간/월간 전환 + 주간 타임라인 ── */
+.rtabs {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  background: #f1f3f6;
+  border-radius: 11px;
+  align-self: center;
+}
+.shead .rtabs:last-child {
+  margin-left: auto;
+}
+.rtabs button {
+  min-height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--soft);
+  cursor: pointer;
+}
+.rtabs button[aria-selected='true'] {
+  background: #fff;
+  color: var(--ink);
+  font-weight: 700;
+  box-shadow: 0 1px 3px rgba(16, 20, 30, 0.08);
+}
+.wnav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.wnav > div {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.wnav b {
+  font-size: 15.5px;
+  font-weight: 700;
+}
+.wnav span {
+  font-size: 12.5px;
+  color: var(--soft);
+  font-weight: 500;
+  text-align: center;
+}
+.wnav button {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border: 1px solid var(--line2);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--ink2);
+  font-size: 15px;
+  cursor: pointer;
+}
+.wnav button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.waxis {
+  position: relative;
+  height: 14px;
+  margin: 0 50px 4px 50px;
+  font-size: 11px;
+  color: var(--soft);
+}
+.waxis span {
+  position: absolute;
+  transform: translateX(-50%);
+}
+.waxis span:first-child {
+  transform: none;
+}
+.waxis span:last-child {
+  transform: translateX(-100%);
+}
+.wday {
+  border-radius: 12px;
+}
+.wday.today {
+  background: #fff6f7;
+}
+.wday.open {
+  background: color-mix(in srgb, var(--c) 12%, #fff);
+  padding-bottom: 6px;
+}
+.wday .bexp {
+  margin: 2px 6px 0;
+}
+.wrow {
+  width: 100%;
+  min-height: 48px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  text-align: left;
+  cursor: pointer;
+}
+.wrow:disabled {
+  cursor: default;
+}
+.wday.future .wrow {
+  color: var(--faint);
+}
+.wdl {
+  width: 50px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.2;
+}
+.wdl b {
+  font-size: 15px;
+}
+.wdl i {
+  font-style: normal;
+  font-size: 11.5px;
+  color: var(--soft);
+}
+.wdl.sat i {
+  color: #2f5bd8;
+}
+.wdl.sun i {
+  color: #c62f3c;
+}
+.wtrack {
+  flex: 1;
+  height: 16px;
+  position: relative;
+  border-radius: 5px;
+  background: #f1f3f6;
+}
+.wg {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: #fff;
+}
+.wseg {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 6px;
+  border-radius: 5px;
+  background: var(--c);
+}
+.wseg.cont {
+  opacity: 0.45;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.wseg.live {
+  background: var(--live);
+}
+.wnow {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--live);
+}
+.wh {
+  width: 50px;
+  flex: none;
+  text-align: right;
+  padding-right: 6px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.wday.today .wh {
+  color: #c62f3c;
+}
+.wfoot {
+  margin: 12px 0 0;
+  font-size: 12.5px;
+  color: var(--soft);
+}
+.wrec .insight {
+  margin-top: 18px;
+}
+
+/* ── 방송 이력 (시안 C) — 그래프 유지 + 방송 중 먼저 · 현재 시각 · 줄 펼침 ── */
+.gwrap {
+  border-bottom: 1px solid var(--line);
+  border-radius: 12px;
+}
+.gwrap:last-child {
+  border-bottom: 0;
+}
+.gwrap .grow {
+  border-bottom: 0;
+}
+.gwrap.open {
+  background: color-mix(in srgb, var(--c) 11%, #fff);
+  border-bottom-color: transparent;
+  padding-bottom: 8px;
+}
+button.grow {
+  width: 100%;
+  background: none;
+  border: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.grow button.nm {
+  background: none;
+  border: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 8px;
+}
+.grow button.nm:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.grow .nm img.on {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--live);
+}
+.grow .gt span.live {
+  background: var(--live);
+  opacity: 1;
+}
+.grow .hrs.on {
+  color: #c62f3c;
+}
+.gnow {
+  position: absolute;
+  top: -5px;
+  bottom: -5px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--live);
+  z-index: 1;
+  pointer-events: none;
+}
+.glabel {
+  margin: 14px 0 2px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--soft);
+}
+.glabel.live {
+  margin-top: 4px;
+  color: #c62f3c;
+}
+.gaxis.top {
+  margin-top: 4px;
+  margin-bottom: 6px;
+}
+.grange {
+  display: flex;
+  margin-top: 12px;
+}
+.grange button {
+  flex: 1;
+}
+.gpanel {
+  position: relative;
+  margin: 2px 6px 0;
+  background: #fff;
+  border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(20, 24, 30, 0.06), 0 6px 18px rgba(20, 24, 30, 0.08);
+  animation: dropin 0.25s cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+}
+.gpanel::before {
+  content: '';
+  position: absolute;
+  top: -6px;
+  left: 30px;
+  width: 12px;
+  height: 12px;
+  background: #fff;
+  transform: rotate(45deg);
+  border-radius: 2px;
+}
+.gp-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 12px 8px;
+}
+.gp-head img {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex: none;
+  background: #f4f5f7;
+}
+.gp-head > span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.gp-head b {
+  font-size: 15px;
+}
+.gp-head > span > span {
+  font-size: 12.5px;
+  color: var(--ink2);
+  font-weight: 500;
+}
+.gp-go {
+  margin-left: auto;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 50%;
+  background: #f4f5f7;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink);
+}
+.gp-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 6px;
+  padding: 6px;
+  border-radius: 10px;
+  color: var(--ink);
+}
+.gp-row:last-child {
+  margin-bottom: 6px;
+}
+a.gp-row:hover {
+  background: #f6f7f9;
+}
+.gp-th {
+  position: relative;
+  width: 96px;
+  height: 54px;
+  flex: none;
+  border-radius: 8px;
+  overflow: hidden;
+  background: linear-gradient(155deg, color-mix(in srgb, var(--c) 40%, #2a2d33), #2a2d33);
+}
+.gp-th img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.gp-len {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  background: rgba(0, 0, 0, 0.66);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.gp-len.live {
+  background: #e0303f;
+}
+.gp-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.gp-info b {
+  font-size: 13.5px;
+}
+.gp-title {
+  font-size: 13px;
+  color: var(--ink2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gp-meta {
+  font-size: 12px;
+  color: var(--soft);
+}
+@media (max-width: 720px) {
+  .grow {
+    padding: 9px 0;
+  }
+  .grow .nm img {
+    width: 22px;
+    height: 22px;
+  }
+  .grow .gt {
+    height: 16px;
+  }
+  .grow .gt span {
+    top: 0;
+    bottom: 0;
+    min-width: 6px;
+    border-radius: 4px;
+  }
+  .gaxis.top span.odd {
+    display: none;
+  }
+  .gpanel {
+    margin: 2px 0 0;
+  }
+  .gpanel::before {
+    left: 24px;
+  }
 }

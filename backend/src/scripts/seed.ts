@@ -11,6 +11,8 @@ import { fetchSoopStation } from '../services/soop.js';
 
 interface RosterEntry {
   name: string;
+  /** 좁은 화면용 짧은 이름 */
+  shortName?: string;
   found: boolean;
   channelId?: string;
   followers?: number;
@@ -43,6 +45,7 @@ async function main() {
     const soopId = SOOP_IDS[r.name];
     const row: NewStreamer = {
       name: r.name,
+      shortName: r.shortName ?? null,
       platform: soopId ? 'soop' : 'chzzk',
       chzzkId: r.channelId ?? null,
       soopId: soopId ?? null,

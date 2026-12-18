@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { avatar } from '../lib/avatar';
+import { Link } from 'react-router-dom';
+import { avatar, vodThumb } from '../lib/avatar';
 import { useTouchMode } from '../lib/device';
 import { useDismiss } from '../lib/useDismiss';
 import { kstToday, useDaySessions } from '../api/hooks';
 import { ErrorState } from '../components/ErrorState';
 import type { DaySession } from '../api/types';
-import { FALLBACK_COLOR, fmtDateFull, fmtDurKo, fmtTime } from '../lib/format';
+import { FALLBACK_COLOR, displayName, fmtDateFull, fmtDurKo, fmtTime } from '../lib/format';
 import { useTitle } from '../lib/useTitle';
 
 function linkOf(r: DaySession): string | null {
@@ -114,12 +115,19 @@ export function History() {
   const [date, setDate] = useState(kstToday());
   const { data, isLoading, isError, refetch, isFetching, dataUpdatedAt } = useDaySessions(date);
   const [tip, setTip] = useState<Tip | null>(null);
+  /** 펼친 줄 (스트리머 id) */
+  const [openId, setOpenId] = useState<number | null>(null);
+  /** 모바일 시간 범위 — 하루 전체 / 낮·저녁(12~24시) 확대 */
+  const [pm, setPm] = useState(false);
   const isToday = date === kstToday();
 
   // 모바일/터치(가로 태블릿 포함): 트랙 탭 → 시트 / PC 마우스: 호버 툴팁 + 클릭 즉시 이동
   const isMobile = useTouchMode();
 
-  useEffect(() => setTip(null), [date]);
+  useEffect(() => {
+    setTip(null);
+    setOpenId(null);
+  }, [date]);
 
   // PC: 호버 툴팁이 열린 채 스크롤하면 커서가 바를 벗어나도 남아있음 → 스크롤 시 닫기
   const tipOpen = tip !== null;
@@ -152,9 +160,12 @@ export function History() {
       const ownMs = sessions
         .filter((s) => new Date(s.startedAt).getTime() >= dayStart)
         .reduce((a, s) => a + fullMs(s), 0);
-      return { rep, sessions, ownMs, firstStart: new Date(rep.startedAt).getTime() };
+      const live = sessions.some((x) => x.endedAt === null);
+      return { rep, sessions, ownMs, live, firstStart: new Date(rep.startedAt).getTime() };
     })
-    .sort((a, b) => a.firstStart - b.firstStart);
+    // 방송 중인 사람을 먼저, 그 안에서는 시작 순
+    .sort((a, b) => Number(b.live) - Number(a.live) || a.firstStart - b.firstStart);
+  const liveCount = groups.filter((g) => g.live).length;
 
   // 상단 요약: 그날 시작한 방송 건수·총시간
   const startedAll = all.filter((r) => new Date(r.startedAt).getTime() >= dayStart);
@@ -164,15 +175,24 @@ export function History() {
     setTip({ x: e.clientX, y: e.clientY, s, touch: false });
   };
 
-  /** 한 세션의 트랙 내 위치·상태 계산 */
+  // 보이는 시간 창 (모바일 확대 시 12~24시)
+  const zoom = isMobile && pm;
+  const winStart = dayStart + (zoom ? 12 * 3600_000 : 0);
+  const winLen = (zoom ? 12 : 24) * 3600_000;
+  const axisHours = zoom ? [12, 15, 18, 21, 24] : [0, 3, 6, 9, 12, 15, 18, 21, 24];
+  const nowPos = isToday ? (now - winStart) / winLen : -1;
+
+  /** 한 세션의 트랙 내 위치·상태 계산 (창 밖이면 null) */
   const segOf = (s: DaySession) => {
-    const st = Math.max(0, (new Date(s.startedAt).getTime() - dayStart) / 86400_000);
-    const rawEn = ((s.endedAt ? new Date(s.endedAt).getTime() : now) - dayStart) / 86400_000;
+    const rawSt = (new Date(s.startedAt).getTime() - winStart) / winLen;
+    const rawEn = ((s.endedAt ? new Date(s.endedAt).getTime() : now) - winStart) / winLen;
+    if (rawEn <= 0 || rawSt >= 1) return null;
     return {
-      st,
+      st: Math.max(0, rawSt),
       en: Math.min(1, rawEn),
-      carried: new Date(s.startedAt).getTime() < dayStart,
+      carried: rawSt < 0,
       over: rawEn > 1,
+      live: s.endedAt === null,
       url: linkOf(s),
     };
   };
@@ -208,55 +228,90 @@ export function History() {
           <div className="panel">
             <div className="mb-only">
               <Summary count={startedAll.length} totalMs={totalMs} />
+              <div className="rtabs grange" role="tablist" aria-label="시간 범위">
+                <button role="tab" aria-selected={!pm} onClick={() => setPm(false)}>하루 전체</button>
+                <button role="tab" aria-selected={pm} onClick={() => setPm(true)}>12–24시 확대</button>
+              </div>
             </div>
-            {groups.map((g, gi) => (
-              <div
-                key={`${date}-${g.rep.streamerId}`} /* 날짜 전환 시 행 전체 리마운트 → 일관된 페이드 */
-                className="grow"
-                style={{ '--c': g.rep.color ?? FALLBACK_COLOR, animationDelay: `${Math.min(gi * 0.045, 0.5)}s` } as React.CSSProperties}
-              >
-                <span className="nm">
-                  <img src={avatar(g.rep.profileImage)} alt="" loading="lazy" />
-                  {g.rep.name}
+            <div className="gaxis top num" aria-hidden="true">
+              {axisHours.map((h, i) => (
+                <span key={h} className={!zoom && i % 2 === 1 ? 'odd' : ''} style={{ left: `${((h - axisHours[0]) / (axisHours[axisHours.length - 1] - axisHours[0])) * 100}%` }}>
+                  {h}
                 </span>
+              ))}
+            </div>
+            {groups.map((g, gi) => {
+              const open = openId === g.rep.streamerId;
+              const toggle = () => setOpenId(open ? null : g.rep.streamerId);
+              const name = displayName(g.rep, isMobile);
+              const label =
+                liveCount > 0 && (gi === 0 || gi === liveCount) ? (
+                  <p className={`glabel ${gi === 0 ? 'live' : ''}`}>
+                    {gi === 0 ? `● 방송 중 ${liveCount}` : `끝난 방송 ${groups.length - liveCount} · 시작 순`}
+                  </p>
+                ) : null;
+              const track = (
                 <span className="gt">
                   {g.sessions.map((s) => {
                     const seg = segOf(s);
+                    if (!seg) return null;
                     return (
                       <span
                         key={s.id}
-                        className={`${seg.carried ? 'cont' : ''} ${seg.over ? 'over' : ''} ${seg.url || isMobile ? 'linked' : ''}`}
+                        className={`${seg.carried ? 'cont' : ''} ${seg.over ? 'over' : ''} ${seg.live ? 'live' : ''} ${seg.url && !isMobile ? 'linked' : ''}`}
                         style={{ left: `${seg.st * 100}%`, width: `${Math.max(0.5, (seg.en - seg.st) * 100)}%` }}
-                        /* 호버 툴팁은 마우스 입력일 때만 — 터치는 클릭 처리로 */
+                        /* PC 마우스: 호버 툴팁 + 클릭 시 이동. 터치는 줄 전체가 펼침 버튼 */
                         onPointerMove={(e) => e.pointerType === 'mouse' && showTip(s)(e)}
                         onPointerLeave={(e) => e.pointerType === 'mouse' && setTip(null)}
                         onClick={(e) => {
-                          // click의 pointerType이 비어 있으면(키보드 등) 기기 판정으로 대체
-                          const pt = (e.nativeEvent as PointerEvent).pointerType;
-                          const byTouch = pt ? pt !== 'mouse' : isMobile;
-                          if (byTouch) setTip({ x: e.clientX, y: e.clientY, s, touch: true });
-                          else if (seg.url) window.open(seg.url, '_blank', 'noopener');
+                          if (isMobile || !seg.url) return;
+                          e.stopPropagation();
+                          window.open(seg.url, '_blank', 'noopener');
                         }}
                       />
                     );
                   })}
+                  {nowPos > 0 && nowPos < 1 && <i className="gnow" style={{ left: `${nowPos * 100}%` }} />}
                 </span>
-                <span className="hrs num">{g.ownMs > 0 ? `${(g.ownMs / 3600_000).toFixed(1)}h` : '—'}</span>
-              </div>
-            ))}
-            <div className="gaxis num">
-              {Array.from({ length: 9 }, (_, i) => (
-                <span key={i} className={i % 2 === 1 ? 'odd' : ''} style={{ left: `${(i / 8) * 100}%` }}>
-                  {i * 3}
-                </span>
-              ))}
-            </div>
+              );
+              const hrs = <span className={`hrs num ${g.live ? 'on' : ''}`}>{g.ownMs > 0 ? `${(g.ownMs / 3600_000).toFixed(1)}h` : '—'}</span>;
+              const pic = <img className={g.live ? 'on' : ''} src={avatar(g.rep.profileImage)} alt="" loading="lazy" />;
+              return (
+                <div
+                  key={`${date}-${g.rep.streamerId}`} /* 날짜 전환 시 행 전체 리마운트 → 일관된 페이드 */
+                  className={`gwrap ${open ? 'open' : ''}`}
+                  style={{ '--c': g.rep.color ?? FALLBACK_COLOR, animationDelay: `${Math.min(gi * 0.045, 0.5)}s` } as React.CSSProperties}
+                >
+                  {label}
+                  {isMobile ? (
+                    <button className="grow" onClick={toggle} aria-expanded={open}>
+                      <span className="nm">
+                        {pic}
+                        {name}
+                      </span>
+                      {track}
+                      {hrs}
+                    </button>
+                  ) : (
+                    <div className="grow">
+                      <button className="nm" onClick={toggle} aria-expanded={open}>
+                        {pic}
+                        {name}
+                      </button>
+                      {track}
+                      {hrs}
+                    </div>
+                  )}
+                  {open && <GroupPanel sessions={g.sessions} ownMs={g.ownMs} now={now} />}
+                </div>
+              );
+            })}
           </div>
         )}
       </section>
 
       {tip && (
-        <GanttTip tip={tip} dayStart={dayStart} mobile={tip.touch || isMobile} onClose={() => setTip(null)} />
+        <GanttTip tip={tip} dayStart={dayStart} mobile={tip.touch} onClose={() => setTip(null)} />
       )}
 
       <style>{`
@@ -267,6 +322,65 @@ export function History() {
         }
       `}</style>
     </main>
+  );
+}
+
+/** 줄을 누르면 펼쳐지는 패널 — 그 사람의 그날 방송 목록 (썸네일·시간·제목) */
+function GroupPanel({ sessions, ownMs, now }: { sessions: DaySession[]; ownMs: number; now: number }) {
+  const rep = sessions[0];
+  const peak = Math.max(...sessions.map((x) => x.peakViewers));
+  return (
+    <div className="gpanel">
+      <div className="gp-head">
+        <img src={avatar(rep.profileImage)} alt="" />
+        <span>
+          <b>{rep.name}</b>
+          <span className="num">
+            {sessions.length}회 · {fmtDurKo(ownMs)}
+            {peak > 0 ? ` · 최고 ${peak.toLocaleString('ko-KR')}명` : ''}
+          </span>
+        </span>
+        <Link className="gp-go" to={`/streamer/${rep.streamerId}`} aria-label={`${rep.name} 상세 보기`}>
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M9 6l6 6-6 6" />
+          </svg>
+        </Link>
+      </div>
+      {sessions.map((x) => {
+        const url = linkOf(x);
+        const live = x.endedAt === null;
+        const endMs = x.endedAt ? new Date(x.endedAt).getTime() : now;
+        const dur = fmtDurKo(endMs - new Date(x.startedAt).getTime());
+        const inner = (
+          <>
+            <span className="gp-th">
+              {x.thumbnail && <img src={vodThumb(x.thumbnail)} alt="" loading="lazy" />}
+              <span className={`gp-len num ${live ? 'live' : ''}`}>{live ? 'LIVE' : dur}</span>
+            </span>
+            <span className="gp-info">
+              <b className="num">
+                {fmtTime(x.startedAt)} – {x.endedAt ? fmtTime(x.endedAt) : '방송 중'}
+              </b>
+              <span className="gp-title">{x.title || '(제목 없음)'}</span>
+              <span className="gp-meta num">
+                {[x.category, x.peakViewers > 0 ? `최고 ${x.peakViewers.toLocaleString('ko-KR')}명` : null, live ? dur + '째' : null]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
+            </span>
+          </>
+        );
+        return url ? (
+          <a key={x.id} className="gp-row" href={url} target="_blank" rel="noreferrer">
+            {inner}
+          </a>
+        ) : (
+          <div key={x.id} className="gp-row">
+            {inner}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 

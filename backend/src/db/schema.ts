@@ -12,6 +12,8 @@ import {
 export const streamers = mysqlTable('streamers', {
   id: int('id').autoincrement().primaryKey(),
   name: varchar('name', { length: 50 }).notNull(),
+  /** 좁은 화면용 짧은 이름 (예: 히나리 페뇨 → 페뇨). null이면 name 사용 */
+  shortName: varchar('short_name', { length: 20 }),
   /** 주 플랫폼 — 라이브 폴링 대상 */
   platform: mysqlEnum('platform', ['chzzk', 'soop']).notNull(),
   /** 치지직 채널ID (숲 주력이어도 과거 이력용으로 보유 가능) */

@@ -1,8 +1,9 @@
 import { Link, useParams } from 'react-router-dom';
 import { avatar, vodThumb } from '../lib/avatar';
 import { HttpError, useStreamerDetail, useStreamerVods } from '../api/hooks';
+import type { StreamerDetail as StreamerDetailData } from '../api/types';
 import { BroadcastRecord } from '../components/BroadcastRecord';
-import { FALLBACK_COLOR, fmtCompact, fmtDurClock, fmtDurKo, fmtRelDate } from '../lib/format';
+import { FALLBACK_COLOR, fmtCompact, fmtDurClock, fmtDurKo, fmtRelDate, fmtTime } from '../lib/format';
 import { useTitle } from '../lib/useTitle';
 
 export function StreamerDetail() {
@@ -43,70 +44,165 @@ export function StreamerDetail() {
 
   return (
     <main style={{ '--c': c } as React.CSSProperties}>
-      <div className="dhead">
-        <div className="wrap">
-          <img src={avatar(s.profileImage, 240)} alt={s.name} />
-          <div>
-            <h1 className="jua">
-              {s.name}
-              {s.live && (
-                <span className="lbadge">
-                  <i />
-                  LIVE
-                </span>
-              )}
-            </h1>
-            <div className="meta">
-              <span className={`pfbadge ${s.platform}`}>{s.platform === 'soop' ? '숲' : '치지직'}</span>
-              <span className="num">팔로워 {fmtCompact(s.followers)}</span>
-              {s.live && <span>{s.live.title}</span>}
-            </div>
-          </div>
-        </div>
-      </div>
+      <DetailHero s={s} />
 
       <div className="wrap">
-        <div className="dstats">
-          <div className="dstat">
-            <i>이번 달 방송</i>
-            <b className="num">
-              {s.stats.monthCount}
-              <em>회 · {s.stats.monthHours}시간</em>
-            </b>
-          </div>
-          <div className="dstat">
-            <i>마지막 방송</i>
-            <b className={s.stats.lastSession ? 'num' : ''}>
-              {s.stats.lastSession ? (
-                <>
-                  {s.stats.lastSession.endedAt === null
-                    ? '방송 중'
-                    : fmtRelDate(s.stats.lastSession.startedAt)}
-                  <em>
-                    {s.stats.lastSession.endedAt === null
-                      ? ` · ${fmtDurKo(s.stats.lastSession.durationMs)}째`
-                      : ` · ${fmtDurKo(s.stats.lastSession.durationMs)}`}
-                  </em>
-                </>
-              ) : (
-                '—'
-              )}
-            </b>
-          </div>
-          <div className="dstat">
-            <i>최고 동시 시청</i>
-            <b className="num">{s.stats.bestPeak > 0 ? s.stats.bestPeak.toLocaleString('ko-KR') : '—'}</b>
-          </div>
-          <div className="dstat">
-            <i>주로 하는 카테고리</i>
-            <b style={{ fontSize: 16 }}>{s.stats.topCategory ?? '—'}</b>
-          </div>
-        </div>
-
-        <BroadcastRecord id={id} color={c} liveThumbnail={s.live?.thumbnail ?? null} liveUrl={s.live?.url ?? null} />
+        <BroadcastRecord
+          id={id}
+          color={c}
+          liveThumbnail={s.live?.thumbnail ?? null}
+          liveUrl={s.live?.url ?? null}
+          topCategory={s.stats.topCategory}
+        />
         <Vods id={id} color={c} />
       </div>
     </main>
+  );
+}
+
+const ExtIcon = () => (
+  <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M14 4h6v6" />
+    <path d="M20 4l-9 9" />
+    <path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+  </svg>
+);
+const PlayIcon = () => (
+  <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
+    <path d="M7 4.5v15l13-7.5z" />
+  </svg>
+);
+
+/** "오후 3시" */
+const hourLabel = (h: number) => `${h < 12 ? '오전' : '오후'} ${h % 12 === 0 ? 12 : h % 12}시`;
+
+/**
+ * 상세 상단 (시안 B) — 방송 중이면 실시간 썸네일, 아니면 최근 다시보기를 크게.
+ * 둘 다 없으면 프로필·통계만.
+ */
+function DetailHero({ s }: { s: StreamerDetailData }) {
+  const { data: vodData } = useStreamerVods(s.id);
+  const { dataUpdatedAt: detailAt } = useStreamerDetail(s.id);
+  const live = s.live;
+  const vod = live ? null : (vodData?.vods[0] ?? null);
+  const chLabel = s.platform === 'soop' ? '숲 방송국' : '치지직 채널';
+
+  // 방송 중 썸네일 URL은 고정이라 캐시버스터로 갱신
+  const media = live
+    ? {
+        url: live.url,
+        thumb: live.thumbnail ? `${live.thumbnail}${live.thumbnail.includes('?') ? '&' : '?'}t=${detailAt}` : null,
+        title: live.title || '(제목 없음)',
+        category: live.category,
+      }
+    : vod
+      ? { url: vod.url, thumb: vod.thumbnail ? vodThumb(vod.thumbnail) : null, title: vod.title, category: vod.category }
+      : null;
+  // 다시보기 시작 시각 = 업로드(종료) − 길이 → 방송일은 시작일 기준
+  const vodStart = vod ? new Date(new Date(vod.publishedAt).getTime() - vod.duration * 1000).toISOString() : null;
+
+  return (
+    <div className={`dhero ${media ? '' : 'nomedia'}`}>
+      <div className="wrap dhero-in">
+        {media && (
+          <a className="dh-media" href={media.url} target="_blank" rel="noreferrer" aria-label={live ? `${s.name} 방송 보러 가기` : '최근 방송 다시보기'}>
+            {media.thumb ? <img src={media.thumb} alt="" decoding="async" /> : <span className="dh-fallback" />}
+            <span className="dh-badges">
+              {live ? (
+                <>
+                  <span className="onair static">
+                    <i />
+                    LIVE
+                  </span>
+                  <span className="dh-chip num">{live.viewers.toLocaleString('ko-KR')}명 시청</span>
+                </>
+              ) : (
+                <>
+                  <span className="dh-chip light">다시보기</span>
+                  <span className="dh-chip">{fmtRelDate(vodStart!)} 방송</span>
+                </>
+              )}
+            </span>
+            <span className="dh-time num">
+              {live ? fmtDurClock((Date.now() - new Date(live.startedAt).getTime()) / 1000) : fmtDurClock(vod!.duration)}
+            </span>
+          </a>
+        )}
+
+        <div className="dh-who">
+          <img className={live ? 'on' : ''} src={avatar(s.profileImage, 240)} alt="" />
+          <div>
+            <h1 className="jua">{s.name}</h1>
+            <div className="meta">
+              <span className={`pfbadge ${s.platform}`}>{s.platform === 'soop' ? '숲' : '치지직'}</span>
+              <span className="num">팔로워 {fmtCompact(s.followers)}</span>
+            </div>
+          </div>
+          <a className="dh-chicon" href={s.channelUrl} target="_blank" rel="noreferrer" aria-label={`${chLabel} 열기`}>
+            <ExtIcon />
+          </a>
+        </div>
+
+        {media && (
+          <div className="dh-now">
+            <b>{media.title}</b>
+            <span className="dh-meta">
+              {media.category && <span className="dh-cat">{media.category}</span>}
+              <span className="num">
+                {live
+                  ? `${fmtTime(live.startedAt)} 시작`
+                  : `${fmtRelDate(vodStart!)} ${fmtTime(vodStart!)} · ${fmtDurKo(vod!.duration * 1000)}`}
+              </span>
+            </span>
+          </div>
+        )}
+
+        <div className="dh-acts">
+          {live ? (
+            <a className="dh-btn live" href={live.url} target="_blank" rel="noreferrer">
+              <PlayIcon />
+              방송 보러 가기
+            </a>
+          ) : vod ? (
+            <a className="dh-btn" href={vod.url} target="_blank" rel="noreferrer">
+              <PlayIcon />
+              다시보기 보기
+            </a>
+          ) : null}
+          <a className="dh-btn ghost" href={s.channelUrl} target="_blank" rel="noreferrer">
+            {chLabel}
+            <ExtIcon />
+          </a>
+        </div>
+        {!live && (
+          <p className="dh-note">
+            지금은 방송 중이 아니에요
+            {s.stats.usualStartHour !== null && (
+              <>
+                {' '}· 보통 <b>{hourLabel(s.stats.usualStartHour)}</b>쯤 켜요
+              </>
+            )}
+          </p>
+        )}
+
+        <div className="dh-stats">
+          <div>
+            <b className="num">
+              {s.stats.monthCount}회<em> · {s.stats.monthHours}시간</em>
+            </b>
+            <span>최근 30일</span>
+          </div>
+          <div>
+            <b className="num">{s.stats.avgMs > 0 ? fmtDurKo(s.stats.avgMs) : '—'}</b>
+            <span>평균 방송 길이</span>
+          </div>
+          <div>
+            <b className="num">{s.stats.bestPeak > 0 ? s.stats.bestPeak.toLocaleString('ko-KR') : '—'}</b>
+            <span>역대 최고 동시 시청</span>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -138,7 +234,8 @@ function Vods({ id, color }: { id: number; color: string }) {
               <b>{v.title}</b>
               <span className="sub">
                 {v.category && <span className="vcat">{v.category}</span>}
-                <span className="when">{fmtRelDate(v.publishedAt)}</span>
+                {/* 업로드(종료) 시각이 아니라 시작 시각 기준 — 방송 이력과 날짜를 맞춘다 */}
+                <span className="when">{fmtRelDate(new Date(new Date(v.publishedAt).getTime() - v.duration * 1000).toISOString())}</span>
               </span>
             </div>
           </a>

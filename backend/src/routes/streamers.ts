@@ -18,6 +18,7 @@ streamersRoute.get('/', async (c) => {
     rows.map((s) => ({
       id: s.id,
       name: s.name,
+      shortName: s.shortName,
       platform: s.platform,
       profileImage: s.profileImage,
       followers: s.followers,

@@ -59,6 +59,23 @@ export const useStreamerMonthSessions = (id: number, year: number, month0: numbe
   });
 };
 
+/** 주간 보기용 — weekStart(월요일 KST) 기준 7일 + 전날 시작분 */
+export const useStreamerWeekSessions = (id: number, weekStart: string) =>
+  useQuery({
+    queryKey: ['sessions-week', id, weekStart],
+    queryFn: () => get<SessionsResponse>(`/api/streamers/${id}/sessions?week=${weekStart}`),
+    placeholderData: keepPreviousData,
+    // 이번 주면 진행 중 방송이 있을 수 있으므로 1분마다 갱신
+    refetchInterval: weekStart >= kstWeekStart() ? 60_000 : false,
+  });
+
+/** 이번 주 월요일(KST) "YYYY-MM-DD" */
+export const kstWeekStart = (base = kstToday()) => {
+  const d = new Date(`${base}T00:00:00Z`);
+  const wd = (d.getUTCDay() + 6) % 7; // 0=월
+  return new Date(d.getTime() - wd * 86400_000).toISOString().slice(0, 10);
+};
+
 export const useStreamerPattern = (id: number) =>
   useQuery({
     queryKey: ['pattern', id],

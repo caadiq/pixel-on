@@ -11,6 +11,8 @@ export interface LiveNow {
 export interface Streamer {
   id: number;
   name: string;
+  /** 좁은 화면용 짧은 이름 (없으면 null) */
+  shortName: string | null;
   platform: 'chzzk' | 'soop';
   profileImage: string;
   followers: number;
@@ -19,9 +21,16 @@ export interface Streamer {
 }
 
 export interface StreamerDetail extends Streamer {
+  /** 채널(방송국) 페이지 */
+  channelUrl: string;
   stats: {
+    /** 최근 30일 */
     monthCount: number;
     monthHours: number;
+    /** 최근 30일 평균 방송 길이 */
+    avgMs: number;
+    /** 평소 시작 시(KST, 최근 30일 최빈값) */
+    usualStartHour: number | null;
     /** 가장 최근 방송 (기간 제한 없음) */
     lastSession: { startedAt: string; endedAt: string | null; durationMs: number } | null;
     topCategory: string | null;
@@ -51,9 +60,12 @@ export interface DaySession {
   id: number;
   streamerId: number;
   name: string;
+  shortName: string | null;
   color: string | null;
   profileImage: string;
   title: string;
+  category: string | null;
+  thumbnail: string | null;
   startedAt: string;
   endedAt: string | null;
   peakViewers: number;

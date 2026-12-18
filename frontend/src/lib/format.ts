@@ -70,4 +70,8 @@ export function dayFraction(iso: string, dateStr: string): number {
   return Math.max(0, Math.min(1, (new Date(iso).getTime() - dayStart) / 86400_000));
 }
 
+/** 좁은 화면에선 짧은 이름 우선 */
+export const displayName = (s: { name: string; shortName: string | null }, narrow: boolean) =>
+  narrow && s.shortName ? s.shortName : s.name;
+
 export const FALLBACK_COLOR = '#9aa1af';

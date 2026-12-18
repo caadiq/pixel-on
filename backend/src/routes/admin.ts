@@ -85,6 +85,7 @@ adminRoute.get('/streamers', async (c) => {
     rows.map((s) => ({
       id: s.id,
       name: s.name,
+      shortName: s.shortName,
       platform: s.platform,
       chzzkId: s.chzzkId,
       soopId: s.soopId,
@@ -181,6 +182,7 @@ adminRoute.patch('/streamers/:id', async (c) => {
     color?: string | null;
     active?: boolean;
     name?: string;
+    shortName?: string | null;
     sortName?: string;
     platform?: 'chzzk' | 'soop';
     chzzkId?: string | null;
@@ -196,6 +198,11 @@ adminRoute.patch('/streamers/:id', async (c) => {
   }
   if (body.active !== undefined) patch.active = body.active;
   if (body.name) patch.name = body.name;
+  if ('shortName' in body) {
+    const v = typeof body.shortName === 'string' ? body.shortName.trim() : null;
+    if (v !== null && v.length > 20) return c.json({ error: '짧은 이름은 20자 이하' }, 400);
+    patch.shortName = v || null;
+  }
   if (body.sortName) patch.sortName = body.sortName;
   if (body.platform) patch.platform = body.platform;
   if ('chzzkId' in body) patch.chzzkId = body.chzzkId || null;

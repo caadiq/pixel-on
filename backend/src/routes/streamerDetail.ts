@@ -53,6 +53,14 @@ streamerDetailRoute.get('/', async (c) => {
   const catCount = new Map<string, number>();
   for (const r of recent) if (r.category) catCount.set(r.category, (catCount.get(r.category) ?? 0) + 1);
   const topCategory = [...catCount.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  // 평소 시작 시각 — 최근 30일 시작 시(KST) 최빈값. 3회 이상일 때만
+  const startCount = new Map<number, number>();
+  for (const r of recent) {
+    const h = kstParts(r.startedAt).hour;
+    startCount.set(h, (startCount.get(h) ?? 0) + 1);
+  }
+  const usualStartHour =
+    recent.length >= 3 ? ([...startCount.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null) : null;
   // 역대 최고 동접 (poll 기록만 의미 있음)
   const [peakRow] = await db
     .select({ peak: sessions.peakViewers, title: sessions.title })
@@ -64,10 +72,15 @@ streamerDetailRoute.get('/', async (c) => {
   return c.json({
     id: s.id,
     name: s.name,
+    shortName: s.shortName,
     platform: s.platform,
     profileImage: s.profileImage,
     followers: s.followers,
     color: s.color ?? s.autoColor ?? null,
+    channelUrl:
+      s.platform === 'soop'
+        ? `https://www.sooplive.co.kr/station/${s.soopId}`
+        : `https://chzzk.naver.com/${s.chzzkId}`,
     live: liveNow.has(s.id)
       ? {
           ...liveNow.get(s.id)!,
@@ -80,6 +93,8 @@ streamerDetailRoute.get('/', async (c) => {
     stats: {
       monthCount: recent.length,
       monthHours: Math.round(totalMs / 3_600_000),
+      avgMs: recent.length ? Math.round(totalMs / recent.length) : 0,
+      usualStartHour,
       lastSession,
       topCategory,
       bestPeak: peakRow?.peak ?? 0,
@@ -98,11 +113,18 @@ streamerDetailRoute.get('/sessions', async (c) => {
   if (!s) return c.json({ error: 'not found' }, 404);
 
   const month = c.req.query('month');
+  const week = c.req.query('week');
   let from: Date;
   let to: Date | null = null;
   let limit: number;
 
-  if (month && /^\d{4}-\d{2}$/.test(month)) {
+  if (week && /^\d{4}-\d{2}-\d{2}$/.test(week) && !Number.isNaN(Date.parse(week))) {
+    // 주간 보기: 그 주 월요일 기준 7일 + 전날 시작해 월요일로 이어진 방송까지
+    const monday = new Date(`${week}T00:00:00+09:00`);
+    from = new Date(monday.getTime() - 24 * 60 * 60 * 1000);
+    to = new Date(monday.getTime() + 7 * 24 * 60 * 60 * 1000);
+    limit = 200;
+  } else if (month && /^\d{4}-\d{2}$/.test(month)) {
     const [y, m] = month.split('-').map(Number);
     const next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
     from = new Date(`${month}-01T00:00:00+09:00`);

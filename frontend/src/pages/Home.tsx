@@ -2,16 +2,19 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { avatar } from '../lib/avatar';
-import { canHover } from '../lib/device';
+import { canHover, useNarrow } from '../lib/device';
 import { useTitle } from '../lib/useTitle';
 import { useDaySessions, useStreamers, useWeeklyStats } from '../api/hooks';
 import type { Streamer } from '../api/types';
-import { FALLBACK_COLOR, fmtCompact, fmtDurKo } from '../lib/format';
+import { FALLBACK_COLOR, displayName, fmtCompact, fmtDurKo } from '../lib/format';
 import { ErrorState } from '../components/ErrorState';
 
 export function Home() {
   useTitle();
   const { data: streamers, isLoading, isError, refetch, isFetching, dataUpdatedAt } = useStreamers();
+  // 좁은 모바일: 방송 중은 가로 스크롤 한 줄(모두 보기로 펼침), 멤버는 방송 중 먼저
+  const narrow = useNarrow(480);
+  const [allLive, setAllLive] = useState(false);
 
   // 로딩 문구가 잠깐 떴다 사라지면 깜빡이는 느낌 — 빈 화면 뒤 진입 애니메이션으로 자연스럽게
   if (isLoading) return <main />;
@@ -26,6 +29,9 @@ export function Home() {
     .filter((s) => s.live)
     .sort((a, b) => (b.live?.viewers ?? 0) - (a.live?.viewers ?? 0));
   const totalViewers = live.reduce((a, s) => a + (s.live?.viewers ?? 0), 0);
+  // 정렬은 안정 정렬이라 같은 그룹 안에서는 가나다순 유지
+  const members = narrow ? [...streamers].sort((a, b) => Number(!!b.live) - Number(!!a.live)) : streamers;
+  const strip = narrow && !allLive && live.length > 1;
 
   return (
     <main>
@@ -66,10 +72,19 @@ export function Home() {
               <h2>
                 <span className="pdot" />
                 지금 방송 중
+                {narrow && <span className="lcount num">{live.length}</span>}
               </h2>
-              <span className="sub">30초마다 갱신</span>
+              {narrow ? (
+                live.length > 1 && (
+                  <button className="more lmore" onClick={() => setAllLive((v) => !v)} aria-expanded={allLive}>
+                    {allLive ? '접기' : '모두 보기 →'}
+                  </button>
+                )
+              ) : (
+                <span className="sub">30초마다 갱신</span>
+              )}
             </div>
-            <div className="lives">
+            <div className={`lives ${strip ? 'strip' : ''}`}>
               {live.map((s, i) => (
                 <LiveCard key={s.id} s={s} index={i} stamp={dataUpdatedAt} />
               ))}
@@ -82,11 +97,11 @@ export function Home() {
         <div className="wrap">
           <div className="shead">
             <h2>소속 스트리머</h2>
-            <span className="sub">{streamers.length}명 · 가나다순</span>
+            <span className="sub">{streamers.length}명 · {narrow ? '방송 중 먼저' : '가나다순'}</span>
           </div>
           <div className="sgrid">
-            {streamers.map((s, i) => (
-              <StreamerCard key={s.id} s={s} index={i} />
+            {members.map((s, i) => (
+              <StreamerCard key={s.id} s={s} index={i} narrow={narrow} />
             ))}
           </div>
         </div>
@@ -306,7 +321,7 @@ function LiveCard({ s, index, stamp }: { s: Streamer; index: number; stamp: numb
   );
 }
 
-function StreamerCard({ s, index }: { s: Streamer; index: number }) {
+function StreamerCard({ s, index, narrow }: { s: Streamer; index: number; narrow: boolean }) {
   const c = s.color ?? FALLBACK_COLOR;
   return (
     <Link
@@ -322,7 +337,7 @@ function StreamerCard({ s, index }: { s: Streamer; index: number }) {
       )}
       {/* lazy면 3줄째부터 등장 애니메이션 중에 디코딩돼 프레임 드랍 — 즉시 로드 + 비동기 디코딩 */}
       <img className="av" src={avatar(s.profileImage, 240)} alt="" decoding="async" />
-      <b>{s.name}</b>
+      <b>{displayName(s, narrow)}</b>
       <span className="vw num">❤ {fmtCompact(s.followers)}</span>
     </Link>
   );

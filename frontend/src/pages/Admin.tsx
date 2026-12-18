@@ -11,6 +11,7 @@ import { ErrorState } from '../components/ErrorState';
 interface AdminStreamer {
   id: number;
   name: string;
+  shortName: string | null;
   platform: 'chzzk' | 'soop';
   chzzkId: string | null;
   soopId: string | null;
@@ -249,6 +250,7 @@ function EditPanel({
   const [platform, setPlatform] = useState(s.platform);
   const [chzzkId, setChzzkId] = useState(s.chzzkId ?? '');
   const [soopId, setSoopId] = useState(s.soopId ?? '');
+  const [shortName, setShortName] = useState(s.shortName ?? '');
   const [msg, setMsgText] = useState('');
   const [msgErr, setMsgErr] = useState(false);
   const setMsg = (t: string, err = false) => {
@@ -345,6 +347,26 @@ function EditPanel({
             )}
           </div>
         )}
+      </div>
+
+      {/* 짧은 이름 — 모바일 방송 이력 등 좁은 화면에서 이름 대신 표시 */}
+      <div className="epsec">
+        <label htmlFor="shortname">짧은 이름 (좁은 화면용, 비우면 원래 이름)</label>
+        <div className="idrow">
+          <input
+            id="shortname"
+            className="ainp2"
+            value={shortName}
+            maxLength={20}
+            placeholder={s.name}
+            onChange={(e) => setShortName(e.target.value)}
+          />
+          {shortName.trim() !== (s.shortName ?? '') && (
+            <button className="minibtn" onClick={() => patch.mutate({ shortName: shortName.trim() || null })}>
+              저장
+            </button>
+          )}
+        </div>
       </div>
 
       {/* 플랫폼 */}

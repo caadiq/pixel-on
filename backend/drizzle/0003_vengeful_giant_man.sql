@@ -1,0 +1,1 @@
+ALTER TABLE `streamers` ADD `short_name` varchar(20);
