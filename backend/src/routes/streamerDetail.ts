@@ -5,7 +5,7 @@ import { db } from '../db/index.js';
 import { sessions, streamers } from '../db/schema.js';
 import { kstDateStr, kstParts } from '../lib/time.js';
 import { ThrottledError, fetchChzzkLiveHls, fetchChzzkVideos } from '../services/chzzk.js';
-import { fetchSoopVods } from '../services/soop.js';
+import { fetchSoopLiveHls, fetchSoopMedia, fetchSoopVods, isSoopMediaUrl } from '../services/soop.js';
 import { liveNow } from '../worker/poller.js';
 
 export const streamerDetailRoute = new Hono();
@@ -207,6 +207,11 @@ streamerDetailRoute.get('/preview', async (c) => {
   const id = Number(c.req.param('id'));
   const s = await getStreamer(id);
   if (!s) return c.json({ error: 'not found' }, 404);
+  if (s.platform === 'soop' && s.soopId) {
+    // 숲은 CDN이 브라우저 직접 재생을 막아(CORS) 백엔드 중계 주소를 준다
+    const upstream = await soopUpstream(id, s.soopId);
+    return c.json({ url: upstream ? `/api/streamers/${id}/soop/live.m3u8` : null });
+  }
   if (s.platform !== 'chzzk' || !s.chzzkId) return c.json({ url: null });
 
   const hit = previewCache.get(id);
@@ -215,6 +220,92 @@ streamerDetailRoute.get('/preview', async (c) => {
   const url = await fetchChzzkLiveHls(s.chzzkId).catch(() => null);
   previewCache.set(id, { at: Date.now(), url });
   return c.json({ url });
+});
+
+/* ── 숲 라이브 미리보기 중계 ──
+   브라우저 → /soop/live.m3u8 → (숲 재생목록을 받아 조각 주소를 /soop/seg?u=로 바꿔 줌)
+   브라우저 → /soop/seg?u=… → (숲 CDN에서 조각을 받아 그대로 전달)
+   중계 대상은 숲 CDN 호스트로 제한, 동시 조각 중계 수에 상한. */
+const soopCache = new Map<number, { at: number; url: string | null }>();
+const SOOP_UPSTREAM_MS = 5 * 60_000;
+const SOOP_MAX_RELAYS = 8;
+let soopRelays = 0;
+
+async function soopUpstream(id: number, soopId: string, fresh = false): Promise<string | null> {
+  const hit = soopCache.get(id);
+  // 방송 없음(null)은 30초만 기억 — 곧 켤 수 있음
+  if (!fresh && hit && Date.now() - hit.at < (hit.url ? SOOP_UPSTREAM_MS : PREVIEW_CACHE_MS)) return hit.url;
+  const url = await fetchSoopLiveHls(soopId).catch(() => null);
+  soopCache.set(id, { at: Date.now(), url });
+  return url;
+}
+
+async function soopStreamer(id: number) {
+  const s = await getStreamer(id);
+  return s?.platform === 'soop' && s.soopId ? s : null;
+}
+
+/** 재생목록의 조각·하위 재생목록 주소를 중계 경로로 바꿈 */
+export function rewritePlaylist(text: string, base: string): string {
+  const relay = (ref: string) => {
+    const abs = new URL(ref, base).href;
+    return `${/\.m3u8$/i.test(new URL(abs).pathname) ? 'live.m3u8' : 'seg'}?u=${encodeURIComponent(abs)}`;
+  };
+  return text
+    .split('\n')
+    .map((line) => {
+      const t = line.trim();
+      if (!t) return line;
+      if (t.startsWith('#')) return t.replace(/URI="([^"]+)"/g, (_, ref: string) => `URI="${relay(ref)}"`);
+      return relay(t);
+    })
+    .join('\n');
+}
+
+streamerDetailRoute.get('/soop/live.m3u8', async (c) => {
+  const id = Number(c.req.param('id'));
+  const s = await soopStreamer(id);
+  if (!s) return c.json({ error: 'not found' }, 404);
+
+  const sub = c.req.query('u');
+  if (sub && !isSoopMediaUrl(sub)) return c.json({ error: 'bad url' }, 400);
+
+  let url = sub ?? (await soopUpstream(id, s.soopId!));
+  if (!url) return c.json({ error: 'offline' }, 404);
+  let res = await fetchSoopMedia(url).catch(() => null);
+  // 토큰 만료 등 — 최상위 재생목록이면 새로 배정받아 한 번 더
+  if (!sub && (!res || res.status === 401 || res.status === 403)) {
+    url = await soopUpstream(id, s.soopId!, true);
+    if (!url) return c.json({ error: 'offline' }, 404);
+    res = await fetchSoopMedia(url).catch(() => null);
+  }
+  if (!res?.ok) return c.json({ error: 'upstream' }, 502);
+
+  return c.body(rewritePlaylist(await res.text(), url), 200, {
+    'Content-Type': 'application/vnd.apple.mpegurl',
+    'Cache-Control': 'no-store',
+  });
+});
+
+streamerDetailRoute.get('/soop/seg', async (c) => {
+  const id = Number(c.req.param('id'));
+  const u = c.req.query('u');
+  if (!u || !isSoopMediaUrl(u)) return c.json({ error: 'bad url' }, 400);
+  if (!(await soopStreamer(id))) return c.json({ error: 'not found' }, 404);
+  if (soopRelays >= SOOP_MAX_RELAYS) return c.json({ error: 'busy' }, 503);
+
+  soopRelays++;
+  try {
+    const res = await fetchSoopMedia(u).catch(() => null);
+    if (!res?.ok) return c.json({ error: 'upstream' }, 502);
+    const buf = await res.arrayBuffer();
+    return c.body(buf, 200, {
+      'Content-Type': res.headers.get('content-type') ?? 'video/mp2t',
+      'Cache-Control': 'no-store',
+    });
+  } finally {
+    soopRelays--;
+  }
 });
 
 /**

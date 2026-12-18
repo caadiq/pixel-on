@@ -209,3 +209,87 @@ export async function searchSoopChannels(keyword: string): Promise<SoopSearchRes
     followers: Number(d.favorite_cnt ?? 0),
   }));
 }
+
+/* ── 라이브 미리보기 재생목록 ──
+   숲 플레이어와 같은 순서: 방송 정보(player_live_api, type=live) → 인증 토큰(type=aid)
+   → 스트림 배정(broad_stream_assign) → `${view_url}?aid=토큰`.
+   ⚠ 숲 영상 CDN은 Origin이 play.sooplive.co.kr일 때만 CORS를 허용 → 브라우저 직접 재생 불가,
+     백엔드가 재생목록·조각을 중계한다 (routes/streamerDetail.ts의 /soop/*). */
+const PLAYER_API = 'https://live.sooplive.co.kr/afreeca/player_live_api.php';
+/** 540p(약 1Mbps) — 미리보기에 충분하고 중계 부담이 작음 */
+const PREVIEW_QUALITY = 'hd';
+
+interface PlayerLiveResponse {
+  CHANNEL?: {
+    RESULT?: number;
+    BNO?: string;
+    BPWD?: string;
+    GRADE?: string;
+    DRM?: number;
+    RMD?: string;
+    AID?: string;
+  };
+}
+
+async function playerApi(soopId: string, params: Record<string, string>): Promise<PlayerLiveResponse['CHANNEL'] | null> {
+  try {
+    const res = await fetch(PLAYER_API, {
+      method: 'POST',
+      headers: {
+        'User-Agent': BROWSER_UA,
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Referer: `https://play.sooplive.co.kr/${soopId}`,
+      },
+      body: new URLSearchParams({
+        bid: soopId,
+        player_type: 'html5',
+        mode: 'landing',
+        from_api: '0',
+        pwd: '',
+        stream_type: 'common',
+        quality: PREVIEW_QUALITY,
+        ...params,
+      }),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!res.ok) return null;
+    return ((await res.json()) as PlayerLiveResponse).CHANNEL ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** 방송 중이면 미리보기용 HLS 재생목록 URL (숲 CDN 원본 주소). 비밀번호·연령 제한·DRM 방송은 null */
+export async function fetchSoopLiveHls(soopId: string): Promise<string | null> {
+  const ch = await playerApi(soopId, { type: 'live' });
+  if (ch?.RESULT !== 1 || !ch.BNO) return null;
+  if (ch.BPWD === 'Y' || (ch.GRADE && ch.GRADE !== '0') || ch.DRM) return null;
+
+  const aid = (await playerApi(soopId, { type: 'aid', bno: ch.BNO }))?.AID;
+  if (!aid) return null;
+
+  const rmd = ch.RMD?.startsWith('https://') ? ch.RMD : 'https://livestream-manager.sooplive.com';
+  const assign = (await get(
+    `${rmd}/broad_stream_assign.html?return_type=gcp_cdn&use_cors=true&cors_origin_url=play.sooplive.co.kr&broad_key=${ch.BNO}-common-${PREVIEW_QUALITY}-hls`,
+  )) as { result?: string | number; view_url?: string } | null;
+  if (!assign?.view_url) return null;
+  return `${assign.view_url}?aid=${encodeURIComponent(aid)}`;
+}
+
+/** 중계 허용 호스트 — 숲 영상 CDN만 (임의 주소 프록시 방지) */
+export function isSoopMediaUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw);
+    return u.protocol === 'https:' && (u.hostname.endsWith('.sooplive.co.kr') || u.hostname.endsWith('.sooplive.com'));
+  } catch {
+    return false;
+  }
+}
+
+/** 숲 CDN에서 재생목록·조각을 받아옴 (중계용) */
+export function fetchSoopMedia(url: string, signal?: AbortSignal): Promise<Response> {
+  return fetch(url, {
+    headers: { 'User-Agent': BROWSER_UA, Referer: 'https://play.sooplive.co.kr/', Origin: 'https://play.sooplive.co.kr' },
+    signal: signal ?? AbortSignal.timeout(TIMEOUT_MS),
+  });
+}

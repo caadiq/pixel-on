@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { avatar, vodThumb } from '../lib/avatar';
 import { useTouchMode } from '../lib/device';
 import { useDismiss } from '../lib/useDismiss';
-import { kstToday, useDaySessions } from '../api/hooks';
+import { kstToday, useDaySessions, useStreamers } from '../api/hooks';
 import { ErrorState } from '../components/ErrorState';
 import type { DaySession } from '../api/types';
 import { FALLBACK_COLOR, displayName, fmtDateFull, fmtDurKo, fmtTime } from '../lib/format';
@@ -117,9 +117,22 @@ export function History() {
   const [tip, setTip] = useState<Tip | null>(null);
   /** 펼친 줄 (스트리머 id) */
   const [openId, setOpenId] = useState<number | null>(null);
-  /** 모바일 시간 범위 — 하루 전체 / 낮·저녁(12~24시) 확대 */
-  const [pm, setPm] = useState(false);
   const isToday = date === kstToday();
+
+  // 팝업: 바깥을 누르거나 Esc면 닫힘
+  useEffect(() => {
+    if (openId === null) return;
+    const down = (e: PointerEvent) => {
+      if (!(e.target as Element).closest?.('.gwrap.open')) setOpenId(null);
+    };
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && setOpenId(null);
+    document.addEventListener('pointerdown', down);
+    document.addEventListener('keydown', key);
+    return () => {
+      document.removeEventListener('pointerdown', down);
+      document.removeEventListener('keydown', key);
+    };
+  }, [openId]);
 
   // 모바일/터치(가로 태블릿 포함): 트랙 탭 → 시트 / PC 마우스: 호버 툴팁 + 클릭 즉시 이동
   const isMobile = useTouchMode();
@@ -165,7 +178,6 @@ export function History() {
     })
     // 방송 중인 사람을 먼저, 그 안에서는 시작 순
     .sort((a, b) => Number(b.live) - Number(a.live) || a.firstStart - b.firstStart);
-  const liveCount = groups.filter((g) => g.live).length;
 
   // 상단 요약: 그날 시작한 방송 건수·총시간
   const startedAll = all.filter((r) => new Date(r.startedAt).getTime() >= dayStart);
@@ -176,11 +188,13 @@ export function History() {
   };
 
   // 보이는 시간 창 (모바일 확대 시 12~24시)
-  const zoom = isMobile && pm;
-  const winStart = dayStart + (zoom ? 12 * 3600_000 : 0);
-  const winLen = (zoom ? 12 : 24) * 3600_000;
-  const axisHours = zoom ? [12, 15, 18, 21, 24] : [0, 3, 6, 9, 12, 15, 18, 21, 24];
+  const winStart = dayStart;
+  const winLen = 24 * 3600_000;
+  const axisHours = [0, 3, 6, 9, 12, 15, 18, 21, 24];
   const nowPos = isToday ? (now - winStart) / winLen : -1;
+  const nowShown = nowPos > 0 && nowPos < 1;
+  const nowMin = Math.floor((now - dayStart) / 60_000);
+  const nowLabel = `${String(Math.floor(nowMin / 60)).padStart(2, '0')}:${String(nowMin % 60).padStart(2, '0')}`;
 
   /** 한 세션의 트랙 내 위치·상태 계산 (창 밖이면 null) */
   const segOf = (s: DaySession) => {
@@ -228,28 +242,27 @@ export function History() {
           <div className="panel">
             <div className="mb-only">
               <Summary count={startedAll.length} totalMs={totalMs} />
-              <div className="rtabs grange" role="tablist" aria-label="시간 범위">
-                <button role="tab" aria-selected={!pm} onClick={() => setPm(false)}>하루 전체</button>
-                <button role="tab" aria-selected={pm} onClick={() => setPm(true)}>12–24시 확대</button>
-              </div>
             </div>
             <div className="gaxis top num" aria-hidden="true">
-              {axisHours.map((h, i) => (
-                <span key={h} className={!zoom && i % 2 === 1 ? 'odd' : ''} style={{ left: `${((h - axisHours[0]) / (axisHours[axisHours.length - 1] - axisHours[0])) * 100}%` }}>
-                  {h}
-                </span>
-              ))}
+              {axisHours.map((h, i) => {
+                const pos = (h - axisHours[0]) / (axisHours[axisHours.length - 1] - axisHours[0]);
+                const near = nowShown && Math.abs(pos - nowPos) < (isMobile ? 0.22 : 0.07); /* 현재 시각 표시와 겹치는 눈금은 숨김 */
+                return (
+                  <span key={h} className={`${i % 2 === 1 ? 'odd' : ''} ${near ? 'hid' : ''}`} style={{ left: `${pos * 100}%` }}>
+                    {h}
+                  </span>
+                );
+              })}
+              {nowShown && (
+                <b className="gaxnow" style={{ left: `${nowPos * 100}%` }}>
+                  {nowLabel}
+                </b>
+              )}
             </div>
             {groups.map((g, gi) => {
               const open = openId === g.rep.streamerId;
               const toggle = () => setOpenId(open ? null : g.rep.streamerId);
               const name = displayName(g.rep, isMobile);
-              const label =
-                liveCount > 0 && (gi === 0 || gi === liveCount) ? (
-                  <p className={`glabel ${gi === 0 ? 'live' : ''}`}>
-                    {gi === 0 ? `● 방송 중 ${liveCount}` : `끝난 방송 ${groups.length - liveCount} · 시작 순`}
-                  </p>
-                ) : null;
               const track = (
                 <span className="gt">
                   {g.sessions.map((s) => {
@@ -271,7 +284,6 @@ export function History() {
                       />
                     );
                   })}
-                  {nowPos > 0 && nowPos < 1 && <i className="gnow" style={{ left: `${nowPos * 100}%` }} />}
                 </span>
               );
               const hrs = <span className={`hrs num ${g.live ? 'on' : ''}`}>{g.ownMs > 0 ? `${(g.ownMs / 3600_000).toFixed(1)}h` : '—'}</span>;
@@ -282,7 +294,6 @@ export function History() {
                   className={`gwrap ${open ? 'open' : ''}`}
                   style={{ '--c': g.rep.color ?? FALLBACK_COLOR, animationDelay: `${Math.min(gi * 0.045, 0.5)}s` } as React.CSSProperties}
                 >
-                  {label}
                   {isMobile ? (
                     <button className="grow" onClick={toggle} aria-expanded={open}>
                       <span className="nm">
@@ -327,8 +338,11 @@ export function History() {
 
 /** 줄을 누르면 펼쳐지는 패널 — 그 사람의 그날 방송 목록 (썸네일·시간·제목) */
 function GroupPanel({ sessions, ownMs, now }: { sessions: DaySession[]; ownMs: number; now: number }) {
+  // 방송 중 썸네일은 세션 기록에 없으므로 스트리머 목록(실시간)에서 가져옴 — 갱신 시각으로 캐시 무효화
+  const { data: streamers, dataUpdatedAt: liveAt } = useStreamers();
+  const liveRaw = streamers?.find((v) => v.id === sessions[0].streamerId)?.live?.thumbnail ?? null;
+  const liveThumb = liveRaw ? `${liveRaw}${liveRaw.includes('?') ? '&' : '?'}t=${liveAt}` : null;
   const rep = sessions[0];
-  const peak = Math.max(...sessions.map((x) => x.peakViewers));
   return (
     <div className="gpanel">
       <div className="gp-head">
@@ -337,7 +351,6 @@ function GroupPanel({ sessions, ownMs, now }: { sessions: DaySession[]; ownMs: n
           <b>{rep.name}</b>
           <span className="num">
             {sessions.length}회 · {fmtDurKo(ownMs)}
-            {peak > 0 ? ` · 최고 ${peak.toLocaleString('ko-KR')}명` : ''}
           </span>
         </span>
         <Link className="gp-go" to={`/streamer/${rep.streamerId}`} aria-label={`${rep.name} 상세 보기`}>
@@ -354,18 +367,20 @@ function GroupPanel({ sessions, ownMs, now }: { sessions: DaySession[]; ownMs: n
         const inner = (
           <>
             <span className="gp-th">
-              {x.thumbnail && <img src={vodThumb(x.thumbnail)} alt="" loading="lazy" />}
-              <span className={`gp-len num ${live ? 'live' : ''}`}>{live ? 'LIVE' : dur}</span>
+              {live && liveThumb ? (
+                <img src={liveThumb} alt="" loading="lazy" />
+              ) : (
+                x.thumbnail && <img src={vodThumb(x.thumbnail)} alt="" loading="lazy" />
+              )}
+              <span className={`gp-len num ${live ? 'live' : ''}`}>{live ? `LIVE · ${dur}` : dur}</span>
             </span>
             <span className="gp-info">
-              <b className="num">
-                {fmtTime(x.startedAt)} – {x.endedAt ? fmtTime(x.endedAt) : '방송 중'}
-              </b>
               <span className="gp-title">{x.title || '(제목 없음)'}</span>
-              <span className="gp-meta num">
-                {[x.category, x.peakViewers > 0 ? `최고 ${x.peakViewers.toLocaleString('ko-KR')}명` : null, live ? dur + '째' : null]
-                  .filter(Boolean)
-                  .join(' · ')}
+              <span className="gp-tags">
+                {x.category && <span className="gp-cat">{x.category}</span>}
+                <span className={`gp-time num ${live ? 'live' : ''}`}>
+                  {fmtTime(x.startedAt)} – {x.endedAt ? fmtTime(x.endedAt) : '방송 중'}
+                </span>
               </span>
             </span>
           </>

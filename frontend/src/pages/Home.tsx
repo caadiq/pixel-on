@@ -8,11 +8,12 @@ import { useDaySessions, useStreamers, useWeeklyStats } from '../api/hooks';
 import type { Streamer } from '../api/types';
 import { FALLBACK_COLOR, displayName, fmtCompact, fmtDurKo } from '../lib/format';
 import { ErrorState } from '../components/ErrorState';
+import { useHlsPreview } from '../lib/useHlsPreview';
 
 export function Home() {
   useTitle();
   const { data: streamers, isLoading, isError, refetch, isFetching, dataUpdatedAt } = useStreamers();
-  // 좁은 모바일: 방송 중은 가로 스크롤 한 줄(모두 보기로 펼침), 멤버는 방송 중 먼저
+  // 좁은 모바일: 방송 중은 시청자 많은 4명만 가로 리스트로, 나머지는 '더 보기'로 펼침
   const narrow = useNarrow(480);
   const [allLive, setAllLive] = useState(false);
 
@@ -29,9 +30,10 @@ export function Home() {
     .filter((s) => s.live)
     .sort((a, b) => (b.live?.viewers ?? 0) - (a.live?.viewers ?? 0));
   const totalViewers = live.reduce((a, s) => a + (s.live?.viewers ?? 0), 0);
-  // 정렬은 안정 정렬이라 같은 그룹 안에서는 가나다순 유지
-  const members = narrow ? [...streamers].sort((a, b) => Number(!!b.live) - Number(!!a.live)) : streamers;
-  const strip = narrow && !allLive && live.length > 1;
+  const LIVE_PREVIEW = 4;
+  const folded = narrow && !allLive && live.length > LIVE_PREVIEW;
+  const shownLive = folded ? live.slice(0, LIVE_PREVIEW) : live;
+  const hiddenLive = live.slice(LIVE_PREVIEW);
 
   return (
     <main>
@@ -74,21 +76,30 @@ export function Home() {
                 지금 방송 중
                 {narrow && <span className="lcount num">{live.length}</span>}
               </h2>
-              {narrow ? (
-                live.length > 1 && (
-                  <button className="more lmore" onClick={() => setAllLive((v) => !v)} aria-expanded={allLive}>
-                    {allLive ? '접기' : '모두 보기 →'}
-                  </button>
-                )
-              ) : (
-                <span className="sub">30초마다 갱신</span>
-              )}
+              <span className="sub">{narrow ? '시청자 많은 순' : '30초마다 갱신'}</span>
             </div>
-            <div className={`lives ${strip ? 'strip' : ''}`}>
-              {live.map((s, i) => (
-                <LiveCard key={s.id} s={s} index={i} stamp={dataUpdatedAt} />
+            <div className="lives">
+              {shownLive.map((s, i) => (
+                /* 더 보기로 펼친 카드는 순차 지연 없이 바로 */
+                <LiveCard key={s.id} s={s} index={narrow && i >= LIVE_PREVIEW ? 0 : i} stamp={dataUpdatedAt} />
               ))}
             </div>
+            {narrow && hiddenLive.length > 0 && (
+              <button className="lmorebtn" onClick={() => setAllLive((v) => !v)} aria-expanded={allLive}>
+                {allLive ? (
+                  '접기'
+                ) : (
+                  <>
+                    <span className="lstack" aria-hidden="true">
+                      {hiddenLive.slice(0, 3).map((s) => (
+                        <img key={s.id} src={avatar(s.profileImage)} alt="" loading="lazy" />
+                      ))}
+                    </span>
+                    방송 중 {hiddenLive.length}명 더 보기
+                  </>
+                )}
+              </button>
+            )}
           </div>
         </section>
       )}
@@ -97,10 +108,10 @@ export function Home() {
         <div className="wrap">
           <div className="shead">
             <h2>소속 스트리머</h2>
-            <span className="sub">{streamers.length}명 · {narrow ? '방송 중 먼저' : '가나다순'}</span>
+            <span className="sub">{streamers.length}명 · 가나다순</span>
           </div>
           <div className="sgrid">
-            {members.map((s, i) => (
+            {streamers.map((s, i) => (
               <StreamerCard key={s.id} s={s} index={i} narrow={narrow} />
             ))}
           </div>
@@ -140,58 +151,7 @@ const POP_W = 480;
 
 /** 호버 미리보기 — 카드 옆 플로팅 팝업에서 hls.js 재생 (치지직만, 720p) */
 function LivePreview({ s, anchor }: { s: Streamer; anchor: DOMRect }) {
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const [playing, setPlaying] = useState(false);
-
-  useEffect(() => {
-    let hls: { destroy(): void } | null = null;
-    let alive = true;
-    void (async () => {
-      const res = await fetch(`/api/streamers/${s.id}/preview`);
-      const { url } = (await res.json()) as { url: string | null };
-      const video = videoRef.current;
-      if (!alive || !url || !video) return;
-      const { default: Hls } = await import('hls.js');
-      if (!alive) return;
-      if (Hls.isSupported()) {
-        /**
-         * 저지연 설정 — 목표 지연은 재생목록의 PART-HOLD-BACK(치지직 실측 ≈3.05초)을 따른다.
-         * ⚠ liveSyncDuration / liveSyncDurationCount / liveMaxLatency* 를 "생성자 인자"로 주지 말 것:
-         *   hls.js는 userConfig에 그 키가 있는지만 보고 PART-HOLD-BACK을 통째로 버린 뒤
-         *   liveSyncDurationCount(3) × targetduration(10) = 30초로 되돌아간다
-         *   (latency-controller.ts targetLatency). 두 계열을 섞으면 생성자에서 예외까지 던진다.
-         */
-        const h = new Hls({
-          lowLatencyMode: true, // 1.6.16 기본값도 true — 의도 고정용 명시
-          maxMaxBufferLength: 20, // 실효 버퍼 상한 (maxBufferLength는 하한이라 여기서 무의미)
-          backBufferLength: 0,
-          maxLiveSyncPlaybackRate: 1.2, // 밀렸을 때만 개입해 따라잡음 (무음이라 티 안 남)
-          abrEwmaDefaultEstimate: 3_000_000, // 첫 조각부터 720p로 시작
-        });
-        // 저지연 재생목록이 아닌 경우(PART-HOLD-BACK 없음)의 폴백을 30초 → 6초로.
-        // userConfig가 아니라 config에만 넣어야 위 경고의 덮어쓰기를 피한다.
-        h.config.liveSyncDuration = 6;
-        hls = h;
-        h.on(Hls.Events.MANIFEST_PARSED, () => {
-          // 720p 상한 (팝업 크기상 1080p는 낭비) — 고정이 아니라 상한이라 회선이 나쁘면 ABR이 내려감
-          const idx = h.levels.findIndex((l) => l.height >= 720);
-          if (idx >= 0) h.autoLevelCapping = idx;
-        });
-        if (import.meta.env.DEV) (window as unknown as { __hls?: unknown }).__hls = h; // dev 지연 측정용
-        h.loadSource(url);
-        h.attachMedia(video);
-      } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-        video.src = url; // Safari 네이티브 HLS
-      } else {
-        return;
-      }
-      void video.play().catch(() => {});
-    })();
-    return () => {
-      alive = false;
-      hls?.destroy();
-    };
-  }, [s.id]);
+  const { videoRef, playing, onPlaying } = useHlsPreview(s.id, true);
 
   // 카드 오른쪽에, 공간 없으면 왼쪽에. 세로는 카드 중앙 정렬 후 화면 안으로 클램프
   const total = (POP_W * 9) / 16 + 88;
@@ -203,7 +163,7 @@ function LivePreview({ s, anchor }: { s: Streamer; anchor: DOMRect }) {
     <div className="lpop" style={{ left, top, width: POP_W, '--c': s.color ?? FALLBACK_COLOR } as React.CSSProperties}>
       <div className="lpop-vid">
         {s.live?.thumbnail && <img src={s.live.thumbnail} alt="" />}
-        <video ref={videoRef} className={playing ? 'on' : ''} muted playsInline onPlaying={() => setPlaying(true)} />
+        <video ref={videoRef} className={playing ? 'on' : ''} muted playsInline onPlaying={onPlaying} />
         <span className="lpop-live">● LIVE</span>
         <span className="lpop-vw num">{s.live!.viewers.toLocaleString('ko-KR')}명 시청 중</span>
       </div>
@@ -260,11 +220,11 @@ function LiveCard({ s, index, stamp }: { s: Streamer; index: number; stamp: numb
   const raw = s.live?.thumbnail ?? null;
   const thumb = raw ? `${raw}${raw.includes('?') ? '&' : '?'}t=${stamp}` : null;
 
-  // 호버 0.5초 유지 시 라이브 미리보기 (치지직만 — 숲은 재생 토큰 체계가 달라 미지원)
+  // 호버 0.5초 유지 시 라이브 미리보기 (치지직은 직접 재생, 숲은 백엔드 중계)
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
   const hoverTimer = useRef<number | undefined>(undefined);
   const enter = (e: React.MouseEvent) => {
-    if (!canHover() || s.platform !== 'chzzk') return;
+    if (!canHover()) return;
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
     hoverTimer.current = window.setTimeout(() => setAnchor(rect), 500);
   };

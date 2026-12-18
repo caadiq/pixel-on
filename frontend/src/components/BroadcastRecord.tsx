@@ -99,7 +99,6 @@ function MonthRecord({
   color,
   liveThumbnail,
   liveUrl,
-  topCategory,
   tabs,
 }: RecordProps & { tabs: React.ReactNode }) {
   const now = kstNow();
@@ -159,17 +158,16 @@ function MonthRecord({
       <div className="shead">
         <h2>방송 기록</h2>
         {tabs}
-        <span className="sub">
-          {topCategory ? `주로 ${topCategory} · ` : ''}날짜를 누르면 그날 방송이 펼쳐져요
-        </span>
-        <span className="calnav">
-          <button onClick={() => move(-1)} aria-label="이전 달">←</button>
-          <b className="num">{year}년 {month + 1}월</b>
-          <button onClick={() => move(1)} disabled={isCurrentMonth} aria-label="다음 달">→</button>
-        </span>
       </div>
 
       <div className="panel">
+        <div className="wnav">
+          <button onClick={() => move(-1)} aria-label="이전 달">←</button>
+          <div>
+            <b className="wlabel num">{year}년 {month + 1}월</b>
+          </div>
+          <button onClick={() => move(1)} disabled={isCurrentMonth} aria-label="다음 달">→</button>
+        </div>
         <div className="bcal">
           {DAY_HEADS.map((d, i) => (
             <div key={d} className={`mh ${i === 0 ? 'sun' : ''} ${i === 6 ? 'sat' : ''}`}>{d}</div>
@@ -218,14 +216,18 @@ function MonthRecord({
 const WEEK_GRID = [6, 12, 18];
 
 /** "12월 14일 – 20일" / 달이 바뀌면 "12월 28일 – 1월 3일" */
-function weekLabel(start: string): string {
+/** 주 제목 — 그 주 목요일이 속한 달 기준 'N월 M주차' (ISO 주 규칙과 같은 방식) */
+function weekTitle(start: string): string {
+  const thu = new Date(new Date(`${start}T00:00:00Z`).getTime() + 3 * 86400_000);
+  return `${thu.getUTCMonth() + 1}월 ${Math.ceil(thu.getUTCDate() / 7)}주차`;
+}
+
+/** 주 범위 — '12.14 (월) ~ 12.20 (일)' */
+function weekRange(start: string): string {
   const a = new Date(`${start}T00:00:00Z`);
   const b = new Date(a.getTime() + 6 * 86400_000);
-  const am = a.getUTCMonth() + 1;
-  const bm = b.getUTCMonth() + 1;
-  return am === bm
-    ? `${am}월 ${a.getUTCDate()}일 – ${b.getUTCDate()}일`
-    : `${am}월 ${a.getUTCDate()}일 – ${bm}월 ${b.getUTCDate()}일`;
+  const f = (d: Date) => `${d.getUTCMonth() + 1}.${d.getUTCDate()}`;
+  return `${f(a)} (월) ~ ${f(b)} (일)`;
 }
 
 /** 방송 기록 — 주간 타임라인 (시안 C). 요일마다 0~24시 막대, 줄을 누르면 그날 방송이 펼쳐진다 */
@@ -280,9 +282,15 @@ function WeekRecord({
         <div className="wnav">
           <button onClick={() => move(-1)} aria-label="이전 주">←</button>
           <div>
-            <b className="num">{weekLabel(week)}</b>
-            <span className="num">
-              {week === thisWeek ? '이번 주' : '이 주'} {weekCount}회 · {weekHours}시간
+            <b className={`wlabel ${week === thisWeek ? 'cur' : ''}`}>{weekTitle(week)}</b>
+            <span className="wrange num">{weekRange(week)}</span>
+            <span className="wstats">
+              <span className="wst">
+                <b className="num">{weekCount}</b>회 방송
+              </span>
+              <span className="wst">
+                총 <b className="num">{weekHours}</b>시간
+              </span>
             </span>
           </div>
           <button onClick={() => move(1)} disabled={week >= thisWeek} aria-label="다음 주">→</button>
@@ -341,9 +349,8 @@ function WeekRecord({
                       style={{ left: `${g.l * 100}%`, width: `${(g.r - g.l) * 100}%` }}
                     />
                   ))}
-                  {today && <i className="wnow" style={{ left: `${((now - dayStart) / 86400_000) * 100}%` }} />}
                 </span>
-                <span className="wh num">{hours > 0 ? `${hours}h` : ''}</span>
+                <span className={`wh num ${hours > 0 ? '' : 'none'}`}>{hours > 0 ? `${hours}h` : future ? '' : '—'}</span>
               </button>
               {open && (
                 <DayExpand

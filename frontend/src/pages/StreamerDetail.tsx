@@ -5,6 +5,9 @@ import type { StreamerDetail as StreamerDetailData } from '../api/types';
 import { BroadcastRecord } from '../components/BroadcastRecord';
 import { FALLBACK_COLOR, fmtCompact, fmtDurClock, fmtDurKo, fmtRelDate, fmtTime } from '../lib/format';
 import { useTitle } from '../lib/useTitle';
+import { canHover } from '../lib/device';
+import { useHlsPreview } from '../lib/useHlsPreview';
+import { useRef, useState } from 'react';
 
 export function StreamerDetail() {
   const id = Number(useParams().id);
@@ -87,6 +90,20 @@ function DetailHero({ s }: { s: StreamerDetailData }) {
   const vod = live ? null : (vodData?.vods[0] ?? null);
   const chLabel = s.platform === 'soop' ? '숲 방송국' : '치지직 채널';
 
+  // 마우스를 0.5초 올리면 썸네일 자리에서 바로 라이브 재생 (치지직은 직접 재생, 숲은 백엔드 중계)
+  const canPreview = !!live;
+  const [hover, setHover] = useState(false);
+  const hoverTimer = useRef<number | undefined>(undefined);
+  const { videoRef, playing, onPlaying } = useHlsPreview(s.id, canPreview && hover);
+  const enter = () => {
+    if (!canPreview || !canHover()) return;
+    hoverTimer.current = window.setTimeout(() => setHover(true), 500);
+  };
+  const leave = () => {
+    window.clearTimeout(hoverTimer.current);
+    setHover(false);
+  };
+
   // 방송 중 썸네일 URL은 고정이라 캐시버스터로 갱신
   const media = live
     ? {
@@ -105,8 +122,17 @@ function DetailHero({ s }: { s: StreamerDetailData }) {
     <div className={`dhero ${media ? '' : 'nomedia'}`}>
       <div className="wrap dhero-in">
         {media && (
-          <a className="dh-media" href={media.url} target="_blank" rel="noreferrer" aria-label={live ? `${s.name} 방송 보러 가기` : '최근 방송 다시보기'}>
+          <a
+            className={`dh-media ${playing ? 'playing' : ''}`}
+            href={media.url}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={live ? `${s.name} 방송 보러 가기` : '최근 방송 다시보기'}
+            onMouseEnter={enter}
+            onMouseLeave={leave}
+          >
             {media.thumb ? <img src={media.thumb} alt="" decoding="async" /> : <span className="dh-fallback" />}
+            {canPreview && <video ref={videoRef} className={playing ? 'on' : ''} muted playsInline onPlaying={onPlaying} />}
             <span className="dh-badges">
               {live ? (
                 <>
@@ -194,11 +220,11 @@ function DetailHero({ s }: { s: StreamerDetailData }) {
           </div>
           <div>
             <b className="num">{s.stats.avgMs > 0 ? fmtDurKo(s.stats.avgMs) : '—'}</b>
-            <span>평균 방송 길이</span>
+            <span>평균 방송 시간</span>
           </div>
           <div>
             <b className="num">{s.stats.bestPeak > 0 ? s.stats.bestPeak.toLocaleString('ko-KR') : '—'}</b>
-            <span>역대 최고 동시 시청</span>
+            <span>최고 시청자 수</span>
           </div>
         </div>
       </div>
