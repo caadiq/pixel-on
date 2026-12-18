@@ -8,11 +8,25 @@ import type {
   WeeklyStats,
 } from './types';
 
-async function get<T>(url: string): Promise<T> {
+/** HTTP 상태를 담은 오류 — 404 등 4xx는 재시도해도 같으므로 구분한다 */
+export class HttpError extends Error {
+  constructor(public status: number) {
+    super(`HTTP ${status}`);
+  }
+}
+
+export async function get<T>(url: string): Promise<T> {
   const res = await fetch(url);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) throw new HttpError(res.status);
   return res.json() as Promise<T>;
 }
+
+/** 4xx(요청 자체가 잘못됨)는 재시도하지 않고, 그 외는 3회까지 */
+export const shouldRetry = (count: number, err: unknown) =>
+  !(err instanceof HttpError && err.status >= 400 && err.status < 500 && err.status !== 429) && count < 3;
+
+/** 오늘(KST) "YYYY-MM-DD" */
+export const kstToday = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
 
 /** 홈 — 30초 자동 갱신 */
 export const useStreamers = () =>
@@ -64,7 +78,8 @@ export const useDaySessions = (date?: string) =>
       get<{ date: string; sessions: DaySession[] }>(
         `/api/sessions/day${date ? `?date=${date}` : ''}`,
       ),
-    refetchInterval: date ? false : 60_000,
+    // 오늘(진행 중 방송이 있을 수 있는 날)만 1분마다 갱신 — 날짜를 지정해도 오늘이면 갱신
+    refetchInterval: !date || date === kstToday() ? 60_000 : false,
   });
 
 export const useWeeklyStats = () =>

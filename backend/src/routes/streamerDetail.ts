@@ -4,7 +4,7 @@ import { and, desc, eq, gte, lt } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import { sessions, streamers } from '../db/schema.js';
 import { kstDateStr, kstParts } from '../lib/time.js';
-import { fetchChzzkLiveHls, fetchChzzkVideos } from '../services/chzzk.js';
+import { ThrottledError, fetchChzzkLiveHls, fetchChzzkVideos } from '../services/chzzk.js';
 import { fetchSoopVods } from '../services/soop.js';
 import { liveNow } from '../worker/poller.js';
 
@@ -195,9 +195,15 @@ streamerDetailRoute.get('/preview', async (c) => {
   return c.json({ url });
 });
 
-/** 다시보기 목록 (플랫폼 프록시 + 10분 캐시) */
+/**
+ * 다시보기 목록 (플랫폼 프록시 + 10분 캐시)
+ * 공개 엔드포인트가 외부 API를 대신 호출하므로 페이지 범위를 묶는다 —
+ * 임의 page로 반복 호출하면 폴러와 같은 IP로 나가는 요청이 늘어 스로틀을 부를 수 있다.
+ * (화면은 0페이지만 쓴다. 키가 스트리머 수 × 21개로 묶여 캐시도 커지지 않음)
+ */
 const vodCache = new Map<string, { at: number; data: unknown }>();
 const VOD_CACHE_MS = 10 * 60 * 1000;
+const VOD_MAX_PAGE = 20;
 
 streamerDetailRoute.get('/vods', async (c) => {
   const id = Number(c.req.param('id'));
@@ -205,15 +211,31 @@ streamerDetailRoute.get('/vods', async (c) => {
   if (!s) return c.json({ error: 'not found' }, 404);
 
   const page = Number(c.req.query('page') ?? 0);
+  if (!Number.isInteger(page) || page < 0 || page > VOD_MAX_PAGE) return c.json({ error: 'bad page' }, 400);
   const key = `${id}:${page}`;
   const hit = vodCache.get(key);
   if (hit && Date.now() - hit.at < VOD_CACHE_MS) return c.json(hit.data as object);
 
   let data: object;
+  try {
+    data = await loadVods(s, page);
+  } catch (e) {
+    if (e instanceof ThrottledError) return c.json({ error: 'upstream throttled' }, 503);
+    console.warn((e as Error).message);
+    return c.json({ error: 'upstream failed' }, 502);
+  }
+  vodCache.set(key, { at: Date.now(), data });
+  return c.json(data);
+});
+
+/** 플랫폼 다시보기 조회. 외부 조회 실패는 예외 (빈 목록으로 캐시하지 않도록) */
+async function loadVods(s: NonNullable<Awaited<ReturnType<typeof getStreamer>>>, page: number): Promise<object> {
+  let data: object;
   if (s.platform === 'chzzk' && s.chzzkId) {
     const res = await fetchChzzkVideos(s.chzzkId, page);
+    if (!res) throw new Error(`치지직 다시보기 조회 실패 #${s.id}`);
     data = {
-      vods: (res?.videos ?? []).map((v) => ({
+      vods: res.videos.map((v) => ({
         id: `chzzk:${v.videoNo}`,
         title: v.title,
         category: v.category,
@@ -222,12 +244,13 @@ streamerDetailRoute.get('/vods', async (c) => {
         duration: v.duration,
         url: `https://chzzk.naver.com/video/${v.videoNo}`,
       })),
-      hasMore: res?.hasMore ?? false,
+      hasMore: res.hasMore,
     };
   } else if (s.soopId) {
     const res = await fetchSoopVods(s.soopId, page + 1); // 숲은 1부터
+    if (!res) throw new Error(`숲 다시보기 조회 실패 #${s.id}`);
     data = {
-      vods: (res?.vods ?? []).map((v) => ({
+      vods: res.vods.map((v) => ({
         id: `soop:${v.titleNo}`,
         title: v.title,
         category: v.category,
@@ -236,11 +259,10 @@ streamerDetailRoute.get('/vods', async (c) => {
         duration: v.duration,
         url: `https://vod.sooplive.co.kr/player/${v.titleNo}`,
       })),
-      hasMore: res?.hasMore ?? false,
+      hasMore: res.hasMore,
     };
   } else {
     data = { vods: [], hasMore: false };
   }
-  vodCache.set(key, { at: Date.now(), data });
-  return c.json(data);
-});
+  return data;
+}

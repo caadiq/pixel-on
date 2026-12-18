@@ -5,6 +5,8 @@ import { HexColorInput, HexColorPicker } from 'react-colorful';
 import { useDismiss } from '../lib/useDismiss';
 import { FALLBACK_COLOR, fmtCompact } from '../lib/format';
 import { useTitle } from '../lib/useTitle';
+import { HttpError } from '../api/hooks';
+import { ErrorState } from '../components/ErrorState';
 
 interface AdminStreamer {
   id: number;
@@ -31,8 +33,25 @@ async function adminFetch<T>(token: string, url: string, init?: RequestInit): Pr
     ...init,
     headers: { ...init?.headers, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) {
+    // 서버가 준 안내(중복 채널 등)를 그대로 보여주기 위해 메시지를 담는다
+    const body = (await res.json().catch(() => null)) as { error?: string } | null;
+    throw new AdminError(res.status, body?.error);
+  }
   return res.json() as Promise<T>;
+}
+
+class AdminError extends HttpError {
+  constructor(status: number, public serverMessage?: string) {
+    super(status);
+  }
+}
+
+/** 사용자에게 보여줄 실패 문구 */
+function failText(e: unknown, fallback: string): string {
+  if (e instanceof AdminError && e.serverMessage) return e.serverMessage;
+  if (e instanceof HttpError && e.status === 401) return '로그인이 만료됐어요. 다시 로그인하세요';
+  return fallback;
 }
 
 export function Admin() {
@@ -83,11 +102,15 @@ function Login({ onOk }: { onOk: (token: string) => void }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ user, password }),
       });
-      if (!res.ok) throw new Error();
-      const { token } = (await res.json()) as { token: string };
-      onOk(token);
+      const body = (await res.json().catch(() => null)) as { token?: string; error?: string } | null;
+      if (res.ok && body?.token) {
+        onOk(body.token);
+        return;
+      }
+      // 401(틀림)·429(시도 제한)·400은 서버 안내, 그 외는 서버 오류
+      setErr(res.status < 500 && body?.error ? body.error : '서버에 연결하지 못했어요. 잠시 후 다시 시도하세요');
     } catch {
-      setErr('아이디 또는 비밀번호가 올바르지 않아요');
+      setErr('서버에 연결하지 못했어요. 잠시 후 다시 시도하세요');
     } finally {
       setBusy(false);
     }
@@ -124,15 +147,16 @@ function Login({ onOk }: { onOk: (token: string) => void }) {
 
 function AdminMain({ token, onLogout }: { token: string; onLogout: () => void }) {
   const qc = useQueryClient();
-  const { data: rows, isError } = useQuery({
+  const { data: rows, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['admin-streamers'],
     queryFn: () => adminFetch<AdminStreamer[]>(token, '/api/admin/streamers'),
     retry: false,
   });
-  // 토큰 만료·무효(401 등) → 로그인 화면으로
+  // 토큰 만료·무효(401)일 때만 로그인 화면으로 — 일시 장애로 로그아웃되지 않게
+  const unauthorized = error instanceof HttpError && error.status === 401;
   useEffect(() => {
-    if (isError) onLogout();
-  }, [isError, onLogout]);
+    if (unauthorized) onLogout();
+  }, [unauthorized, onLogout]);
 
   const invalidate = () => {
     void qc.invalidateQueries({ queryKey: ['admin-streamers'] });
@@ -144,7 +168,13 @@ function AdminMain({ token, onLogout }: { token: string; onLogout: () => void })
   const close = () => { setSelectedId(null); setAdding(false); };
   const { closing: panelClosing, dismiss: dismissPanel } = useDismiss(close, 170);
 
-  if (isError) return <main className="wrap" />;
+  if (unauthorized) return <main className="wrap" />;
+  if (isError && !rows)
+    return (
+      <main className="wrap">
+        <ErrorState onRetry={() => void refetch()} retrying={isFetching} />
+      </main>
+    );
   if (!rows)
     return (
       <main className="wrap">
@@ -219,7 +249,12 @@ function EditPanel({
   const [platform, setPlatform] = useState(s.platform);
   const [chzzkId, setChzzkId] = useState(s.chzzkId ?? '');
   const [soopId, setSoopId] = useState(s.soopId ?? '');
-  const [msg, setMsg] = useState('');
+  const [msg, setMsgText] = useState('');
+  const [msgErr, setMsgErr] = useState(false);
+  const setMsg = (t: string, err = false) => {
+    setMsgText(t);
+    setMsgErr(err);
+  };
   const [confirmDel, setConfirmDel] = useState(false);
   const { closing: delClosing, dismiss: dismissDel } = useDismiss(() => setConfirmDel(false), 160);
 
@@ -227,11 +262,22 @@ function EditPanel({
     mutationFn: (body: object) =>
       adminFetch(token, `/api/admin/streamers/${s.id}`, { method: 'PATCH', body: JSON.stringify(body) }),
     onSuccess: () => { onChanged(); setMsg('저장됐어요'); setTimeout(() => setMsg(''), 1500); },
+    onError: (e) => setMsg(failText(e, '저장하지 못했어요'), true),
   });
 
   const del = useMutation({
     mutationFn: () => adminFetch(token, `/api/admin/streamers/${s.id}`, { method: 'DELETE' }),
     onSuccess: onDeleted,
+    onError: (e) => {
+      dismissDel();
+      setMsg(failText(e, '삭제하지 못했어요'), true);
+    },
+  });
+
+  const backfill = useMutation({
+    mutationFn: () => adminFetch(token, `/api/admin/streamers/${s.id}/backfill`, { method: 'POST' }),
+    onSuccess: () => setMsg('백필 시작됨 — 잠시 후 반영'),
+    onError: (e) => setMsg(failText(e, '백필을 시작하지 못했어요'), true),
   });
 
   const platformChanged = platform !== s.platform || chzzkId !== (s.chzzkId ?? '') || soopId !== (s.soopId ?? '');
@@ -325,12 +371,12 @@ function EditPanel({
 
       {/* 백필 */}
       <div className="epsec">
-        <button className="abtn ghost" onClick={() => { void adminFetch(token, `/api/admin/streamers/${s.id}/backfill`, { method: 'POST' }); setMsg('백필 시작됨 — 잠시 후 반영'); }}>
-          다시보기 백필 실행
+        <button className="abtn ghost" onClick={() => backfill.mutate()} disabled={backfill.isPending}>
+          {backfill.isPending ? '요청 중…' : '다시보기 백필 실행'}
         </button>
       </div>
 
-      {msg && <div className="epmsg">{msg}</div>}
+      {msg && <div className={`epmsg ${msgErr ? 'err' : ''}`} role="status">{msg}</div>}
 
       {/* 삭제 */}
       <div className="epsec danger">
@@ -359,13 +405,21 @@ function AddPanel({ token, onDone }: { token: string; onDone: (id: number) => vo
   const [q, setQ] = useState('');
   const [results, setResults] = useState<SearchResult | null>(null);
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState('');
+  const [msg, setMsgText] = useState('');
+  const [msgErr, setMsgErr] = useState(false);
+  const setMsg = (t: string, err = false) => {
+    setMsgText(t);
+    setMsgErr(err);
+  };
 
   const search = async () => {
     if (!q.trim()) return;
     setBusy(true);
+    setMsg('');
     try {
       setResults(await adminFetch<SearchResult>(token, `/api/admin/search?q=${encodeURIComponent(q)}`));
+    } catch (e) {
+      setMsg(failText(e, '검색하지 못했어요'), true);
     } finally {
       setBusy(false);
     }
@@ -380,8 +434,8 @@ function AddPanel({ token, onDone }: { token: string; onDone: (id: number) => vo
         body: JSON.stringify(body),
       });
       onDone(r.id);
-    } catch {
-      setMsg('추가에 실패했어요');
+    } catch (e) {
+      setMsg(failText(e, '추가에 실패했어요'), true);
     } finally {
       setBusy(false);
     }
@@ -406,7 +460,7 @@ function AddPanel({ token, onDone }: { token: string; onDone: (id: number) => vo
       {results && (
         <div style={{ marginTop: 10 }}>
           {results.chzzk.map((r) => (
-            <button key={r.channelId} className="ares" onClick={() => void add({ platform: 'chzzk', chzzkId: r.channelId })}>
+            <button key={r.channelId} className="ares" disabled={busy} onClick={() => void add({ platform: 'chzzk', chzzkId: r.channelId })}>
               <img src={avatar(r.profileImage)} alt="" />
               <b>{r.name}</b>
               <span className="pfbadge chzzk">치지직</span>
@@ -414,7 +468,7 @@ function AddPanel({ token, onDone }: { token: string; onDone: (id: number) => vo
             </button>
           ))}
           {results.soop.map((r) => (
-            <button key={r.soopId} className="ares" onClick={() => void add({ platform: 'soop', soopId: r.soopId })}>
+            <button key={r.soopId} className="ares" disabled={busy} onClick={() => void add({ platform: 'soop', soopId: r.soopId })}>
               <img src={avatar(r.profileImage)} alt="" />
               <b>{r.name}</b>
               <span className="pfbadge soop">숲</span>
@@ -426,7 +480,7 @@ function AddPanel({ token, onDone }: { token: string; onDone: (id: number) => vo
           )}
         </div>
       )}
-      {msg && <div className="epmsg">{msg}</div>}
+      {msg && <div className={`epmsg ${msgErr ? 'err' : ''}`} role="status">{msg}</div>}
     </div>
   );
 }

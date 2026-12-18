@@ -8,6 +8,7 @@
  */
 import { and, eq, gte, lte } from 'drizzle-orm';
 import { db } from '../db/index.js';
+import { SESSION_LOOKBACK_MS } from '../lib/time.js';
 import { sessions, type Streamer } from '../db/schema.js';
 import { fetchChzzkVideos } from '../services/chzzk.js';
 import { fetchSoopVods } from '../services/soop.js';
@@ -142,8 +143,7 @@ async function linkOrSkipOverlap(streamerId: number, v: VodSpan): Promise<boolea
   const lo = new Date(v.startedAt.getTime() - OVERLAP_MARGIN_MS);
   const hi = new Date(v.endedAt.getTime() + OVERLAP_MARGIN_MS);
   // 구간 겹침: started_at <= hi AND (ended_at IS NULL OR ended_at >= lo)
-  // 하한: 48시간 전 시작 세션까지만 보면 충분 (그보다 긴 방송은 없다)
-  const floor = new Date(lo.getTime() - 48 * 60 * 60 * 1000);
+  const floor = new Date(lo.getTime() - SESSION_LOOKBACK_MS);
   const rows = await db
     .select({ id: sessions.id, vodId: sessions.vodId, endedAt: sessions.endedAt, thumbnail: sessions.thumbnail })
     .from(sessions)

@@ -3,7 +3,8 @@ import { avatar, vodThumb } from '../lib/avatar';
 import { useNarrow } from '../lib/device';
 import { useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { useStreamers } from '../api/hooks';
+import { get, useStreamers } from '../api/hooks';
+import { ErrorState } from '../components/ErrorState';
 import type { Streamer } from '../api/types';
 import { StreamerPicker } from '../components/StreamerPicker';
 import { FALLBACK_COLOR, fmtDurClock, fmtRelDate } from '../lib/format';
@@ -24,16 +25,15 @@ interface DbVod {
   url: string;
 }
 
-async function fetchVods(page: number, filter: number | null): Promise<{ total: number; vods: DbVod[] }> {
-  const res = await fetch(`/api/vods?page=${page}&size=${PAGE_SIZE}${filter ? `&streamerId=${filter}` : ''}`);
-  if (!res.ok) throw new Error();
-  return res.json();
+function fetchVods(page: number, filter: number | null): Promise<{ total: number; vods: DbVod[] }> {
+  return get(`/api/vods?page=${page}&size=${PAGE_SIZE}${filter ? `&streamerId=${filter}` : ''}`);
 }
 
 /** 다시보기 — PC·태블릿은 페이지네이션, 좁은 모바일은 무한 스크롤 + 플로팅 필터 */
 export function Vods() {
   useTitle('다시보기');
-  const { data: streamers } = useStreamers();
+  const streamersQ = useStreamers();
+  const streamers = streamersQ.data;
   const [params, setParams] = useSearchParams();
   const filter = params.get('s') ? Number(params.get('s')) : null;
   const [page, setPage] = useState(0);
@@ -48,7 +48,7 @@ export function Vods() {
   }, [page]);
 
   // PC·태블릿: 페이지 단위
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch, isFetching } = useQuery({
     queryKey: ['vods-db', filter, page],
     queryFn: () => fetchVods(page, filter),
     placeholderData: keepPreviousData,
@@ -86,7 +86,22 @@ export function Vods() {
     if (narrow) window.scrollTo({ top: 0 });
   };
 
-  const ready = narrow ? !!inf.data : !(isLoading && !data);
+  const ready = narrow ? !!inf.data : !!data;
+  // 첫 로딩 실패 — 무한 "불러오는 중" 대신 안내 (모바일 추가 페이지 실패는 아래 센티널에서)
+  const failed = streamersQ.isError || (narrow ? inf.isError && !inf.data : isError && !data);
+  if (failed && (!streamers || !ready)) {
+    const retrying = streamersQ.isFetching || (narrow ? inf.isFetching : isFetching);
+    const retry = () => {
+      if (streamersQ.isError) void streamersQ.refetch();
+      if (narrow) void inf.refetch();
+      else void refetch();
+    };
+    return (
+      <main className="wrap">
+        <ErrorState onRetry={retry} retrying={retrying} />
+      </main>
+    );
+  }
   if (!streamers || !ready) return <div className="loading">불러오는 중…</div>;
 
   const byId = new Map(streamers.map((s) => [s.id, s]));
@@ -123,7 +138,12 @@ export function Vods() {
         {narrow ? (
           <div ref={sentinel} className="infsentinel">
             {isFetchingNextPage && '불러오는 중…'}
-            {!hasNextPage && vods.length > 0 && '마지막 다시보기까지 다 봤어요'}
+            {inf.isFetchNextPageError && !isFetchingNextPage && (
+              <button className="retrybtn" onClick={() => void fetchNextPage()}>
+                더 불러오지 못했어요 · 다시 시도
+              </button>
+            )}
+            {!hasNextPage && !inf.isFetchNextPageError && vods.length > 0 && '마지막 다시보기까지 다 봤어요'}
           </div>
         ) : (
           <Pagination page={page} totalPages={totalPages} onPage={setPage} />

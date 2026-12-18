@@ -1,16 +1,29 @@
 import { Link, useParams } from 'react-router-dom';
 import { avatar, vodThumb } from '../lib/avatar';
-import { useStreamerDetail, useStreamerVods } from '../api/hooks';
+import { HttpError, useStreamerDetail, useStreamerVods } from '../api/hooks';
 import { BroadcastRecord } from '../components/BroadcastRecord';
 import { FALLBACK_COLOR, fmtCompact, fmtDurClock, fmtDurKo, fmtRelDate } from '../lib/format';
 import { useTitle } from '../lib/useTitle';
 
 export function StreamerDetail() {
   const id = Number(useParams().id);
-  const { data: s, isLoading, isError, refetch, isFetching } = useStreamerDetail(id);
+  const { data: s, isLoading, isError, error, refetch, isFetching } = useStreamerDetail(id);
   useTitle(s?.name);
 
   if (isLoading) return <div className="loading">불러오는 중…</div>;
+  // 없는(또는 비활성) 스트리머는 재시도해도 같으므로 바로 안내
+  if (isError && error instanceof HttpError && error.status === 404)
+    return (
+      <main className="wrap">
+        <div className="loading">
+          스트리머를 찾을 수 없어요
+          <br />
+          <Link className="retrybtn" to="/" style={{ display: 'inline-block' }}>
+            홈으로
+          </Link>
+        </div>
+      </main>
+    );
   // 통신 실패(모바일 네트워크 끊김·캐시된 오류 등)와 '없는 스트리머'를 구분하고 재시도 제공
   if (isError)
     return (

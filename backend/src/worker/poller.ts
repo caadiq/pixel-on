@@ -9,6 +9,7 @@
  */
 import { and, eq, gte, lte } from 'drizzle-orm';
 import { db } from '../db/index.js';
+import { SESSION_LOOKBACK_MS } from '../lib/time.js';
 import { sessions, snapshots, streamers, type Streamer } from '../db/schema.js';
 import {
   fetchChzzkChannel,
@@ -130,7 +131,7 @@ async function pollOne(s: Streamer): Promise<void> {
     if (st.status === 'OPEN') {
       // 라이브 썸네일은 같은 방송에서 1회만 조회 (URL은 방송 내내 유지됨)
       const prev = liveNow.get(s.id);
-      let thumbnail = prev?.startedAt === st.openDate.toISOString() ? prev.thumbnail : null;
+      let thumbnail = st.openDate && prev?.startedAt === st.openDate.toISOString() ? prev.thumbnail : null;
       if (!thumbnail && s.chzzkId) {
         thumbnail = await fetchChzzkLiveThumbnail(s.chzzkId).catch(() => null);
       }
@@ -140,16 +141,15 @@ async function pollOne(s: Streamer): Promise<void> {
         viewers: st.viewers,
         accumulate: st.accumulate,
         startedAt: st.openDate,
-        endedAt: null,
         thumbnail,
       });
     } else {
       // 치지직은 종료 후에도 closeDate 정확값이 남는다
       liveNow.delete(s.id);
-      await onOffline(s.id, st.closeDate);
+      await onOffline(s.id, { openDate: st.openDate, closeDate: st.closeDate });
       // 직전 방송 리커버리: 다운타임 중 놓친 방송을 잔존값으로 복구
       // (다시보기 없는 스트리머(지누 등)를 위한 유일한 보험 — 추가 요청 0건)
-      if (st.closeDate) {
+      if (st.openDate && st.closeDate) {
         await recoverLastBroadcast(s, {
           title: st.title,
           category: st.category,
@@ -171,7 +171,6 @@ async function pollOne(s: Streamer): Promise<void> {
         viewers: st.live.viewers,
         accumulate: null,
         startedAt: st.live.startedAt,
-        endedAt: null,
         thumbnail: st.live.thumbnail,
       });
     } else {
@@ -189,17 +188,17 @@ async function handleLive(
     category: string | null;
     viewers: number;
     accumulate: number | null;
-    startedAt: Date;
-    endedAt: null;
+    startedAt: Date | null;
     thumbnail: string | null;
   },
 ): Promise<void> {
-  await onLive(s.id, s.platform, live);
+  // 시작 시각은 세션 기준 (병합된 방송이면 최초 시작)
+  const sessionStart = await onLive(s.id, s.platform, live);
   liveNow.set(s.id, {
     title: live.title,
     category: live.category,
     viewers: live.viewers,
-    startedAt: live.startedAt.toISOString(),
+    startedAt: (live.startedAt ?? sessionStart).toISOString(),
     thumbnail: live.thumbnail,
   });
 
@@ -225,7 +224,7 @@ async function recoverLastBroadcast(
   const margin = 30 * 60 * 1000;
   const lo = new Date(b.startedAt.getTime() - margin);
   const hi = new Date(b.endedAt.getTime() + margin);
-  const floor = new Date(lo.getTime() - 48 * 60 * 60 * 1000);
+  const floor = new Date(lo.getTime() - SESSION_LOOKBACK_MS);
   const rows = await db
     .select({ id: sessions.id, endedAt: sessions.endedAt })
     .from(sessions)

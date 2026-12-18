@@ -1,6 +1,6 @@
 /** 관리자 라우트 — 로그인 시 발급되는 JWT를 Authorization: Bearer 로 검증 */
 import { Hono } from 'hono';
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, ne, or, type SQL } from 'drizzle-orm';
 import bcrypt from 'bcryptjs';
 import { sign, verify } from 'hono/jwt';
 import { config } from '../config.js';
@@ -15,14 +15,45 @@ export const adminRoute = new Hono();
 
 const TOKEN_TTL = 60 * 60 * 24 * 7; // 7일
 
+/**
+ * 로그인 실패 제한 — 클라이언트 IP별 15분에 10회.
+ * Caddy가 바깥에서 온 X-Forwarded-For를 버리고 실제 클라이언트로 새로 쓰고,
+ * nginx/Vite는 그 뒤에 덧붙이므로 첫 항목이 실제 클라이언트다.
+ */
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_MAX_FAILS = 10;
+const loginFails = new Map<string, { count: number; resetAt: number }>();
+
+function clientIp(xff: string | undefined, realIp: string | undefined): string {
+  return xff?.split(',')[0]?.trim() || realIp || 'unknown';
+}
+
 /** 로그인 — DB의 bcrypt 해시와 대조 후 JWT 발급. 인증 미들웨어 이전(공개) */
 adminRoute.post('/login', async (c) => {
-  const { user, password } = await c.req.json<{ user?: string; password?: string }>();
-  if (!user || !password) return c.json({ error: '아이디와 비밀번호를 입력하세요' }, 400);
+  const ip = clientIp(c.req.header('X-Forwarded-For'), c.req.header('X-Real-IP'));
+  const now = Date.now();
+  for (const [k, v] of loginFails) if (v.resetAt <= now) loginFails.delete(k);
+  const fails = loginFails.get(ip);
+  if (fails && fails.count >= LOGIN_MAX_FAILS) {
+    const min = Math.ceil((fails.resetAt - now) / 60_000);
+    return c.json({ error: `로그인 시도가 너무 많아요. ${min}분 뒤에 다시 시도하세요` }, 429);
+  }
+
+  const body = await c.req.json<{ user?: unknown; password?: unknown }>().catch(() => ({}) as { user?: unknown; password?: unknown });
+  const { user, password } = body;
+  if (typeof user !== 'string' || typeof password !== 'string' || !user || !password) {
+    return c.json({ error: '아이디와 비밀번호를 입력하세요' }, 400);
+  }
 
   const [row] = await db.select().from(adminUsers).where(eq(adminUsers.username, user));
   const ok = row ? await bcrypt.compare(password, row.passwordHash) : false;
-  if (!ok) return c.json({ error: '아이디 또는 비밀번호가 올바르지 않아요' }, 401);
+  if (!ok) {
+    const cur = loginFails.get(ip) ?? { count: 0, resetAt: now + LOGIN_WINDOW_MS };
+    cur.count += 1;
+    loginFails.set(ip, cur);
+    return c.json({ error: '아이디 또는 비밀번호가 올바르지 않아요' }, 401);
+  }
+  loginFails.delete(ip);
 
   const token = await sign(
     { sub: row!.username, exp: Math.floor(Date.now() / 1000) + TOKEN_TTL },
@@ -77,9 +108,30 @@ adminRoute.get('/search', async (c) => {
   return c.json({ chzzk, soop });
 });
 
+/**
+ * 같은 채널 ID를 가진 기존 행 (비활성 포함). exceptId는 수정 중인 자기 자신.
+ * 시드·수동 등록과 겹치지 않도록 추가·수정 전에 확인한다.
+ */
+export async function findDuplicate(chzzkId: string | null, soopId: string | null, exceptId?: number) {
+  const conds: SQL[] = [];
+  if (chzzkId) conds.push(eq(streamers.chzzkId, chzzkId));
+  if (soopId) conds.push(eq(streamers.soopId, soopId));
+  if (conds.length === 0) return null;
+  const where = exceptId === undefined ? or(...conds) : and(or(...conds), ne(streamers.id, exceptId));
+  const [dup] = await db.select({ id: streamers.id, name: streamers.name, active: streamers.active }).from(streamers).where(where).limit(1);
+  return dup ?? null;
+}
+
+const dupMessage = (d: { name: string; active: boolean }) =>
+  `이미 등록된 채널이에요: ${d.name}${d.active ? '' : ' (비활성)'}`;
+
 /** 추가 — 채널 정보·색 자동 채움 */
 adminRoute.post('/streamers', async (c) => {
   const body = await c.req.json<{ platform: 'chzzk' | 'soop'; chzzkId?: string; soopId?: string }>();
+  if (body.platform !== 'chzzk' && body.platform !== 'soop') return c.json({ error: 'platform 필요' }, 400);
+
+  const dup = await findDuplicate(body.chzzkId ?? null, body.soopId ?? null);
+  if (dup) return c.json({ error: dupMessage(dup), id: dup.id }, 409);
 
   let name = '';
   let profileImage = '';
@@ -124,6 +176,7 @@ adminRoute.post('/streamers', async (c) => {
 /** 수정 — 대표색, 활성, 이름, 플랫폼 전환(chzzk/soop + 각 ID) */
 adminRoute.patch('/streamers/:id', async (c) => {
   const id = Number(c.req.param('id'));
+  if (!Number.isInteger(id)) return c.json({ error: 'bad id' }, 400);
   const body = await c.req.json<{
     color?: string | null;
     active?: boolean;
@@ -147,6 +200,14 @@ adminRoute.patch('/streamers/:id', async (c) => {
   if (body.platform) patch.platform = body.platform;
   if ('chzzkId' in body) patch.chzzkId = body.chzzkId || null;
   if ('soopId' in body) patch.soopId = body.soopId || null;
+  if (patch.platform && patch.platform !== 'chzzk' && patch.platform !== 'soop') {
+    return c.json({ error: 'platform은 chzzk 또는 soop' }, 400);
+  }
+
+  if (patch.chzzkId || patch.soopId) {
+    const dup = await findDuplicate(patch.chzzkId ?? null, patch.soopId ?? null, id);
+    if (dup) return c.json({ error: dupMessage(dup), id: dup.id }, 409);
+  }
 
   // 주 플랫폼으로 전환 시 해당 플랫폼 채널 정보로 프로필·팔로워 갱신
   if (body.platform) {

@@ -2685,6 +2685,9 @@
   margin-top: 12px;
   text-align: center;
 }
+.epmsg.err {
+  color: var(--live);
+}
 .epsec.danger {
   margin-top: 20px;
   padding-top: 16px;

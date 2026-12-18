@@ -7,13 +7,20 @@ import { useTitle } from '../lib/useTitle';
 import { useDaySessions, useStreamers, useWeeklyStats } from '../api/hooks';
 import type { Streamer } from '../api/types';
 import { FALLBACK_COLOR, fmtCompact, fmtDurKo } from '../lib/format';
+import { ErrorState } from '../components/ErrorState';
 
 export function Home() {
   useTitle();
-  const { data: streamers, isLoading, dataUpdatedAt } = useStreamers();
+  const { data: streamers, isLoading, isError, refetch, isFetching, dataUpdatedAt } = useStreamers();
 
   // 로딩 문구가 잠깐 떴다 사라지면 깜빡이는 느낌 — 빈 화면 뒤 진입 애니메이션으로 자연스럽게
-  if (isLoading || !streamers) return <main />;
+  if (isLoading) return <main />;
+  if (isError || !streamers)
+    return (
+      <main className="wrap">
+        <ErrorState onRetry={() => void refetch()} retrying={isFetching} />
+      </main>
+    );
 
   const live = streamers
     .filter((s) => s.live)
@@ -322,7 +329,7 @@ function StreamerCard({ s, index }: { s: Streamer; index: number }) {
 }
 
 function TodayPanel() {
-  const { data } = useDaySessions();
+  const { data, isError, refetch, isFetching } = useDaySessions();
   // 오늘 시작한 방송만 (전날 시작해 이어진 방송은 제외 — 시작 위치가 음수가 됨)
   const dayStart0 = data ? new Date(`${data.date}T00:00:00+09:00`).getTime() : 0;
   const rows = (data?.sessions ?? [])
@@ -334,7 +341,11 @@ function TodayPanel() {
         <span className="mark" />
         오늘의 방송 시간대
       </h3>
-      {rows.length === 0 && <div className="empty">아직 오늘 방송한 사람이 없어요</div>}
+      {isError && !data ? (
+        <ErrorState compact onRetry={() => void refetch()} retrying={isFetching} />
+      ) : (
+        data && rows.length === 0 && <div className="empty">아직 오늘 방송한 사람이 없어요</div>
+      )}
       {rows.map((r) => {
         const dayStart = new Date(`${data!.date}T00:00:00+09:00`).getTime();
         const st = (new Date(r.startedAt).getTime() - dayStart) / 86400_000;
@@ -371,8 +382,15 @@ function TodayPanel() {
 const DAY_LABELS = ['월', '화', '수', '목', '금', '토', '일'];
 
 function WeekPanel() {
-  const { data } = useWeeklyStats();
-  if (!data) return <div className="panel loading">…</div>;
+  const { data, isError, refetch, isFetching } = useWeeklyStats();
+  if (!data)
+    return isError ? (
+      <div className="panel">
+        <ErrorState compact onRetry={() => void refetch()} retrying={isFetching} />
+      </div>
+    ) : (
+      <div className="panel loading">…</div>
+    );
 
   // 이번 주 월요일부터 일요일까지 고정 (아직 오지 않은 날은 빈 칸)
   const byDate = new Map(data.daily.map((d) => [d.date, d.hours]));

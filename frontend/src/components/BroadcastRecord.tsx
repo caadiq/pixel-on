@@ -3,6 +3,7 @@ import { vodThumb } from '../lib/avatar';
 import { useStreamerMonthSessions, useStreamerPattern, useStreamerVods } from '../api/hooks';
 import type { SessionItem } from '../api/types';
 import { fmtDurKo, fmtTime } from '../lib/format';
+import { ErrorState } from './ErrorState';
 
 const DAY_HEADS = ['일', '월', '화', '수', '목', '금', '토'];
 const DAY_NAMES = ['월', '화', '수', '목', '금', '토', '일'];
@@ -30,7 +31,7 @@ export function BroadcastRecord({
   const [ym, setYm] = useState<[number, number]>([now.getUTCFullYear(), now.getUTCMonth()]);
   const [picked, setPicked] = useState<string | null>(null);
   // 보고 있는 달의 세션 전체를 월 단위로 조회 (30건 제한 없음)
-  const { data } = useStreamerMonthSessions(id, ym[0], ym[1]);
+  const { data, isError, refetch, isFetching } = useStreamerMonthSessions(id, ym[0], ym[1]);
   const { data: pattern } = useStreamerPattern(id);
   const { data: vodData } = useStreamerVods(id);
 
@@ -84,7 +85,12 @@ export function BroadcastRecord({
     };
   }, [vodData]);
 
-  if (!data) return null;
+  if (!data)
+    return isError ? (
+      <section className="sec">
+        <ErrorState compact message="방송 기록을 불러오지 못했어요" onRetry={() => void refetch()} retrying={isFetching} />
+      </section>
+    ) : null;
 
   const [year, month] = ym;
   const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();

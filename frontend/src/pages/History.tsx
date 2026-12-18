@@ -2,12 +2,11 @@ import { useEffect, useState } from 'react';
 import { avatar } from '../lib/avatar';
 import { useTouchMode } from '../lib/device';
 import { useDismiss } from '../lib/useDismiss';
-import { useDaySessions } from '../api/hooks';
+import { kstToday, useDaySessions } from '../api/hooks';
+import { ErrorState } from '../components/ErrorState';
 import type { DaySession } from '../api/types';
 import { FALLBACK_COLOR, fmtDateFull, fmtDurKo, fmtTime } from '../lib/format';
 import { useTitle } from '../lib/useTitle';
-
-const kstToday = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
 
 function linkOf(r: DaySession): string | null {
   if (r.liveUrl) return r.liveUrl;
@@ -113,7 +112,7 @@ function DatePicker({ value, onChange }: { value: string; onChange: (d: string) 
 export function History() {
   useTitle('방송 이력');
   const [date, setDate] = useState(kstToday());
-  const { data, isLoading } = useDaySessions(date);
+  const { data, isLoading, isError, refetch, isFetching, dataUpdatedAt } = useDaySessions(date);
   const [tip, setTip] = useState<Tip | null>(null);
   const isToday = date === kstToday();
 
@@ -133,8 +132,10 @@ export function History() {
 
   const dayStart = new Date(`${date}T00:00:00+09:00`).getTime();
   const all = data?.sessions ?? [];
+  // 방송 중 막대의 끝 = 마지막 갱신 시각 (dataUpdatedAt을 읽어야 1분 갱신마다 다시 그려진다)
+  const now = Math.max(dataUpdatedAt, dayStart);
   const fullMs = (r: DaySession) =>
-    (r.endedAt ? new Date(r.endedAt).getTime() : Date.now()) - new Date(r.startedAt).getTime();
+    (r.endedAt ? new Date(r.endedAt).getTime() : now) - new Date(r.startedAt).getTime();
 
   /** 스트리머 단위로 묶기 — 하루에 여러 번 방송해도 한 줄에 여러 조각으로 */
   const groupMap = new Map<number, DaySession[]>();
@@ -166,7 +167,7 @@ export function History() {
   /** 한 세션의 트랙 내 위치·상태 계산 */
   const segOf = (s: DaySession) => {
     const st = Math.max(0, (new Date(s.startedAt).getTime() - dayStart) / 86400_000);
-    const rawEn = ((s.endedAt ? new Date(s.endedAt).getTime() : Date.now()) - dayStart) / 86400_000;
+    const rawEn = ((s.endedAt ? new Date(s.endedAt).getTime() : now) - dayStart) / 86400_000;
     return {
       st,
       en: Math.min(1, rawEn),
@@ -199,6 +200,8 @@ export function History() {
       <section className="sec">
         {isLoading ? (
           <div className="loading">불러오는 중…</div>
+        ) : isError && !data ? (
+          <ErrorState onRetry={() => void refetch()} retrying={isFetching} />
         ) : all.length === 0 ? (
           <div className="empty">이 날은 방송 기록이 없어요</div>
         ) : (

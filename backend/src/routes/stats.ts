@@ -1,9 +1,9 @@
 /** 홈·이력 페이지용 집계 라우트 */
 import { Hono } from 'hono';
-import { and, desc, eq, gte, isNotNull, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import { sessions, streamers } from '../db/schema.js';
-import { kstDateStr, kstDayRange, kstParts, kstWeekStart } from '../lib/time.js';
+import { SESSION_LOOKBACK_MS, kstDateStr, kstDayRange, kstParts, kstWeekStart } from '../lib/time.js';
 
 export const statsRoute = new Hono();
 
@@ -19,8 +19,8 @@ statsRoute.get('/sessions/day', async (c) => {
   const date = c.req.query('date') ?? kstDateStr(new Date());
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return c.json({ error: 'bad date' }, 400);
   const { start, end } = kstDayRange(date);
-  // 전날 시작분 포함을 위한 하한 (48시간보다 긴 방송은 없다)
-  const floor = new Date(start.getTime() - 48 * 60 * 60 * 1000);
+  // 전날 이전에 시작해 그날까지 이어진 방송도 포함 (인덱스를 타도록 시작 시각 하한을 둔다)
+  const floor = new Date(start.getTime() - SESSION_LOOKBACK_MS);
 
   const rows = await db
     .select({
@@ -43,15 +43,16 @@ statsRoute.get('/sessions/day', async (c) => {
     })
     .from(sessions)
     .innerJoin(streamers, eq(streamers.id, sessions.streamerId))
-    .where(and(gte(sessions.startedAt, floor), lt(sessions.startedAt, end), eq(streamers.active, true)));
-
-  // 그날과 겹치는 것만 (전날 시작분은 그날로 이어진 경우에만)
-  const overlapping = rows.filter(
-    (r) => r.startedAt.getTime() >= start.getTime() || r.endedAt === null || r.endedAt.getTime() > start.getTime(),
-  );
-  overlapping.sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime());
-  rows.length = 0;
-  rows.push(...overlapping);
+    .where(
+      and(
+        gte(sessions.startedAt, floor),
+        lt(sessions.startedAt, end),
+        // 그날과 겹치는 것만 (이전 시작분은 그날로 이어진 경우에만)
+        or(isNull(sessions.endedAt), gt(sessions.endedAt, start)),
+        eq(streamers.active, true),
+      ),
+    )
+    .orderBy(sessions.startedAt);
 
   return c.json({
     date,

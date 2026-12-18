@@ -6,6 +6,12 @@ export function parseKst(s: string | undefined | null): Date {
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 
+/**
+ * 겹침 조회 시 거슬러 볼 시작 시각 범위.
+ * 실측 최장 기록이 56시간이라 넉넉히 7일 (48시간 가정은 틀렸음)
+ */
+export const SESSION_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
+
 /** Date → KST 기준 "YYYY-MM-DD" */
 export function kstDateStr(d: Date): string {
   return new Date(d.getTime() + KST_OFFSET_MS).toISOString().slice(0, 10);

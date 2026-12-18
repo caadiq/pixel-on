@@ -76,7 +76,8 @@ export interface SoopStation {
     broadNo: number;
     title: string;
     viewers: number;
-    startedAt: Date;
+    /** 응답에 없으면 null */
+    startedAt: Date | null;
     category: string | null;
     /** 라이브 썸네일 (캐시버스터 필요 시 ?t= 추가) */
     thumbnail: string;
@@ -118,7 +119,7 @@ export async function fetchSoopStation(soopId: string): Promise<SoopStation | nu
           title: broad.broad_title ?? '',
           viewers: broad.current_sum_viewer ?? 0,
           // 정확한 시작 시각은 station.broad_start (KST 문자열)
-          startedAt: parseKst(j.station.broad_start),
+          startedAt: j.station.broad_start ? parseKst(j.station.broad_start) : null,
           category:
             broad.broad_cate_no != null
               ? ((await soopCategoryName(broad.broad_cate_no)) ?? String(broad.broad_cate_no))

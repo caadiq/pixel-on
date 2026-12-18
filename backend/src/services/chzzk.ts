@@ -44,7 +44,8 @@ export interface ChzzkLiveStatus {
   category: string | null;
   viewers: number;
   accumulate: number;
-  openDate: Date;
+  /** 방송 시작 (응답에 없으면 null) */
+  openDate: Date | null;
   closeDate: Date | null;
   /** 서버가 지시하는 혼잡 상태 (-1 = 정상) */
   trafficThrottling: number;
@@ -81,7 +82,7 @@ export async function fetchChzzkLiveStatus(channelId: string): Promise<ChzzkLive
     category: c.liveCategoryValue,
     viewers: c.concurrentUserCount,
     accumulate: c.accumulateCount,
-    openDate: parseKst(c.openDate),
+    openDate: c.openDate ? parseKst(c.openDate) : null,
     closeDate: c.closeDate ? parseKst(c.closeDate) : null,
     trafficThrottling: throttling,
   };
