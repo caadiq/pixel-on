@@ -7,7 +7,7 @@ services:
     # .env를 읽기전용 마운트 — dotenv가 직접 읽어 특수문자 보존 (otto 패턴)
     volumes:
       - ./backend/.env:/app/.env:ro
-    networks: [app, db, pixel-web-dev]   # app은 옛 구성 — 운영 이전 때 pixel-web으로 (/docker/NETWORK-PLAN.md)
+    networks: [pixel-web, pixel-web-dev, db]
     restart: unless-stopped
 
   # 개발 서버 (Vite watch) — dev.pixel.caadiq.co.kr
@@ -24,22 +24,22 @@ services:
     restart: unless-stopped
 
   # 프로덕션 (vite build + nginx) — pixel.caadiq.co.kr
-  # 프론트 작업 반영: docker compose up -d --build pixel-frontend-prod
-  pixel-frontend-prod:
+  # 프론트 작업 반영: docker compose up -d --build pixel-frontend
+  pixel-frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile.prod
-    container_name: pixel-frontend-prod
+    container_name: pixel-frontend
     labels:
       - "com.centurylinklabs.watchtower.enable=false"
     depends_on: [pixel-backend]
-    networks: [app]
+    networks: [pixel-web]
     restart: unless-stopped
 
 networks:
-  pixel-web-dev:
+  pixel-web:
     external: true
-  app:
+  pixel-web-dev:
     external: true
   db:
     external: true

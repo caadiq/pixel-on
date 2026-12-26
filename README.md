@@ -103,7 +103,7 @@ pixel/
 
 ```bash
 docker compose up -d --build                     # 전체 빌드 및 시작
-docker compose up -d --build pixel-frontend-prod # 프론트만 재배포
+docker compose up -d --build pixel-frontend # 프론트만 재배포
 docker compose logs -f pixel-backend             # 워커/API 로그
 ```
 
